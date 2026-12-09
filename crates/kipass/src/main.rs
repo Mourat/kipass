@@ -8,6 +8,7 @@ mod entryform;
 mod find;
 mod genwin;
 mod groupform;
+mod grouppick;
 mod iconpick;
 mod icons;
 mod menu_def;
@@ -82,6 +83,10 @@ fn main() -> glib::ExitCode {
                                 app.quit();
                             });
                         }
+                    }
+                    if devtest::env("KIPASS_DEV_MOVE").is_some() {
+                        let (uuid, last) = { let o = ui.open.borrow(); let o = o.as_ref().unwrap(); (o.groups[0].entries[0].uuid.clone(), o.groups.len() as u32 - 1) };
+                        ui.move_to(false, uuid, last);
                     }
                     if let Some(a) = devtest::env("KIPASS_DEV_ACTION") {
                         gtk::prelude::ActionGroupExt::activate_action(&ui.win, &a, None);
@@ -296,6 +301,7 @@ impl Ui {
         ui.add_actions(app);
         ui.connect_selection();
         ui.connect_context_menus();
+        ui.connect_drag_and_drop();
         ui.watch_idle();
         ui.update_title();
         ui
@@ -379,6 +385,7 @@ impl Ui {
         add("m_menuEntryEdit", Box::new(|ui| ui.edit_entry())).set_enabled(false);
         add("m_menuEntryDuplicate", Box::new(|ui| ui.duplicate_entry())).set_enabled(false);
         add("m_menuEntryDelete", Box::new(|ui| ui.delete_entry())).set_enabled(false);
+        add("m_menuEntryMoveToGroup", Box::new(|ui| ui.move_entry_to_group())).set_enabled(false);
         add("m_menuGroupAdd", Box::new(|ui| ui.add_group())).set_enabled(false);
         add("m_menuGroupEdit", Box::new(|ui| ui.edit_group())).set_enabled(false);
         add("m_menuGroupDelete", Box::new(|ui| ui.delete_group())).set_enabled(false);
@@ -504,7 +511,7 @@ impl Ui {
         set("m_menuFileClose", open);
         set("m_menuFileLock", open || locked);
         set("m_menuFileSave", self.dirty());
-        for name in ["m_menuFileSaveAsLocal", "m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
+        for name in ["m_menuFileSaveAsLocal", "m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup", "m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
             set(name, open);
         }
         for name in ["m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
@@ -714,6 +721,69 @@ impl Ui {
         });
     }
 
+    fn move_entry_to_group(self: &Rc<Self>) {
+        let Some(uuid) = self.selected_entry_uuid() else { return };
+        let ui = self.clone();
+        grouppick::show(self.win.upcast_ref(), &self.group_store, move |gi| ui.move_to(false, uuid.clone(), gi));
+    }
+
+    /// Move an entry (or a group) into the group with list index `gi`.
+    fn move_to(self: &Rc<Self>, is_group: bool, uuid: String, gi: u32) {
+        let Some(target) = self.open.borrow().as_ref().and_then(|o| o.groups.get(gi as usize)).map(|g| g.uuid.clone()) else { return };
+        self.edit(move |db, now| {
+            if is_group {
+                db.move_group(&uuid, &target, now)?;
+                Ok(Some((Some(uuid), None)))
+            } else {
+                db.move_entry(&uuid, &target, now)?;
+                Ok(Some((Some(target), Some(uuid))))
+            }
+        });
+    }
+
+    /// Drag entries or groups with the mouse onto a group, as in KeePass.
+    fn connect_drag_and_drop(self: &Rc<Self>) {
+        for (view, is_group) in [(self.entry_view.clone(), false), (self.group_view.clone(), true)] {
+            let src = gtk::DragSource::new();
+            src.set_actions(gtk::gdk::DragAction::MOVE);
+            let ui = Rc::downgrade(self);
+            let v = view.clone();
+            src.connect_prepare(move |_, x, y| {
+                let ui = ui.upgrade()?;
+                let (bx, by) = v.convert_widget_to_bin_window_coords(x as i32, y as i32);
+                let (Some(path), ..) = v.path_at_pos(bx, by)? else { return None };
+                let open = ui.open.borrow();
+                let o = open.as_ref()?;
+                let uuid = if is_group {
+                    let it = ui.group_store.iter(&path)?;
+                    o.groups.get(ui.group_store.get::<u32>(&it, G_ID as i32) as usize)?.uuid.clone()
+                } else {
+                    let it = ui.entry_store.iter(&path)?;
+                    let (gi, ei) = (ui.entry_store.get::<u32>(&it, 8) as usize, ui.entry_store.get::<u32>(&it, 6) as usize);
+                    o.groups.get(gi)?.entries.get(ei)?.uuid.clone()
+                };
+                let kind = if is_group { "group" } else { "entry" };
+                Some(gtk::gdk::ContentProvider::for_value(&format!("kipass:{kind}:{uuid}").to_value()))
+            });
+            view.add_controller(src);
+        }
+        let drop = gtk::DropTarget::new(String::static_type(), gtk::gdk::DragAction::MOVE);
+        let ui = Rc::downgrade(self);
+        drop.connect_drop(move |_, value, x, y| {
+            let Some(ui) = ui.upgrade() else { return false };
+            let Ok(text) = value.get::<String>() else { return false };
+            // Only our own drags; text dropped from other programs is ignored.
+            let Some((kind, uuid)) = text.strip_prefix("kipass:").and_then(|t| t.split_once(':')) else { return false };
+            let (bx, by) = ui.group_view.convert_widget_to_bin_window_coords(x as i32, y as i32);
+            let Some((Some(path), ..)) = ui.group_view.path_at_pos(bx, by) else { return false };
+            let Some(it) = ui.group_store.iter(&path) else { return false };
+            let gi = ui.group_store.get::<u32>(&it, G_ID as i32);
+            ui.move_to(kind == "group", uuid.to_string(), gi);
+            true
+        });
+        self.group_view.add_controller(drop);
+    }
+
     fn add_group(self: &Rc<Self>) {
         let Some(parent) = self.selected_group_uuid() else { return };
         let ui = self.clone();
@@ -896,7 +966,7 @@ impl Ui {
         s1.append(Some("Копировать URL"), Some("win.m_menuEntryCopyUrl"));
         s1.append(Some("Показать или скрыть пароли"), Some("win.toggle-passwords"));
         let s2 = gio::Menu::new();
-        for n in ["m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete"] {
+        for n in ["m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup"] {
             item(&s2, n);
         }
         entry_menu.append_section(None, &s1);

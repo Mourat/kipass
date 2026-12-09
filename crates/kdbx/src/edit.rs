@@ -398,6 +398,39 @@ impl Database {
         Ok(uuid)
     }
 
+    /// Move an entry or a group into another group. A group cannot go into itself or its own subgroups.
+    fn move_item(&mut self, kind: &str, uuid: &str, target_group: &str, now: i64) -> Result<(), Error> {
+        let major = self.header.major;
+        let root = self.root_el()?;
+        let p = find_path(root, kind, uuid).ok_or_else(|| Error::format("item not found"))?;
+        let tp = if root.child_text("UUID") == target_group { vec![] } else { find_path(root, "Group", target_group).ok_or_else(|| Error::format("group not found"))? };
+        if kind == "Group" && tp.starts_with(&p) {
+            return Err(Error::Unsupported("a group cannot be moved into itself".into()));
+        }
+        let (parent_path, idx) = p.split_at(p.len() - 1);
+        if parent_path == tp.as_slice() {
+            return Ok(()); // already there
+        }
+        let root = self.root_el_mut()?;
+        let mut el = at_mut(root, parent_path).children.remove(idx[0]);
+        if let Some(t) = el.child_mut("Times") {
+            set_child(t, "LocationChanged", &time_text(major, now));
+        }
+        // shortcut: KDBX 4.1 "PreviousParentGroup" is not written; add it with "move to previous parent".
+        let root = self.root_el_mut()?;
+        let tp = if root.child_text("UUID") == target_group { vec![] } else { find_path(root, "Group", target_group).expect("target was found before") };
+        at_mut(root, &tp).children.push(el);
+        Ok(())
+    }
+
+    pub fn move_entry(&mut self, uuid: &str, target_group: &str, now: i64) -> Result<(), Error> {
+        self.move_item("Entry", uuid, target_group, now)
+    }
+
+    pub fn move_group(&mut self, uuid: &str, target_group: &str, now: i64) -> Result<(), Error> {
+        self.move_item("Group", uuid, target_group, now)
+    }
+
     pub fn update_group(&mut self, uuid: &str, name: &str, icon_id: u32, custom_icon: Option<&str>, notes: &str, now: i64) -> Result<(), Error> {
         let major = self.header.major;
         let root = self.root_el_mut()?;

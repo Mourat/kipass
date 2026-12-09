@@ -187,3 +187,25 @@ fn save_to_verifies_and_keeps_a_backup() {
     assert!(titles(&Database::open(&std::fs::read(dir.join("db.kdbx.bak")).unwrap(), &key()).unwrap()).is_empty());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn move_entries_and_groups() {
+    for major in [3, 4] {
+        let mut db = fresh(major);
+        let root = db.root_group().unwrap().uuid;
+        let a = db.add_group(&root, "A", 48, "", 1_000).unwrap();
+        let b = db.add_group(&a, "B", 48, "", 1_000).unwrap();
+        let e = db.add_entry(&root, &entry(&db, "Mail", "x"), 1_000).unwrap();
+        db.move_entry(&e, &b, 2_000).unwrap();
+        // A group cannot go into its own subgroup; nothing changes then.
+        assert!(db.move_group(&a, &b, 2_000).is_err());
+        db.move_group(&b, &root, 2_000).unwrap();
+        let db = reopen(&db);
+        let r = db.root_group().unwrap();
+        assert!(r.entries.is_empty());
+        let names: Vec<_> = r.groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["A", "B"]);
+        assert_eq!(r.groups[1].entries[0].field("Title"), "Mail");
+        assert!(r.groups[0].groups.is_empty());
+    }
+}
