@@ -8,6 +8,7 @@ mod attach;
 mod crypto;
 mod edit;
 pub mod generator;
+pub mod otp;
 mod format;
 mod model;
 pub mod search;

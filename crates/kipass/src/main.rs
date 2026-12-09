@@ -13,6 +13,7 @@ mod iconpick;
 mod icons;
 mod keyform;
 mod menu_def;
+mod otpform;
 mod prompt;
 mod settings;
 mod strings;
@@ -91,6 +92,9 @@ fn main() -> glib::ExitCode {
                     if devtest::env("KIPASS_DEV_MOVE").is_some() {
                         let (uuid, last) = { let o = ui.open.borrow(); let o = o.as_ref().unwrap(); (o.groups[0].entries[0].uuid.clone(), o.groups.len() as u32 - 1) };
                         ui.move_to(false, uuid, last);
+                    }
+                    if devtest::env("KIPASS_DEV_OTPFORM").is_some() {
+                        otpform::show(ui.win.upcast_ref(), kdbx::otp::Totp::from_uri("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), |_| {});
                     }
                     if let Some(a) = devtest::env("KIPASS_DEV_ACTION") {
                         gtk::prelude::ActionGroupExt::activate_action(&ui.win, &a, None);
@@ -403,6 +407,8 @@ impl Ui {
         add("m_menuEntryCopyUserName", Box::new(|ui| ui.copy_field("UserName", false))).set_enabled(false);
         add("m_menuEntryCopyPassword", Box::new(|ui| ui.copy_field("Password", true))).set_enabled(false);
         add("m_menuEntryCopyUrl", Box::new(|ui| ui.copy_field("URL", false))).set_enabled(false);
+        add("copy-otp", Box::new(|ui| ui.copy_otp())).set_enabled(false);
+        app.set_accels_for_action("win.copy-otp", &["<Control>t"]);
         add("m_menuEntryOpenUrl", Box::new(|ui| ui.open_url())).set_enabled(false);
         add("m_menuFindInDatabase", Box::new(|ui| ui.find())).set_enabled(false);
         add("m_menuToolsPwGenerator", Box::new(|ui| genwin::show(ui.win.upcast_ref(), None)));
@@ -523,7 +529,7 @@ impl Ui {
         for name in ["m_menuFileSaveAsLocal", "m_menuFileChangeMasterKey", "m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup", "m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
             set(name, open);
         }
-        for name in ["m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
+        for name in ["copy-otp", "m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
             set(name, open);
         }
         self.quick.set_sensitive(open);
@@ -1026,6 +1032,7 @@ impl Ui {
         item(&s1, "m_menuEntryCopyUserName");
         item(&s1, "m_menuEntryCopyPassword");
         // The menu bar shows these two inside a "URL" submenu; here they need the word in the label.
+        s1.append(Some("Копировать одноразовый пароль"), Some("win.copy-otp"));
         s1.append(Some("Открыть _URL"), Some("win.m_menuEntryOpenUrl"));
         s1.append(Some("Копировать URL"), Some("win.m_menuEntryCopyUrl"));
         s1.append(Some("Показать или скрыть пароли"), Some("win.toggle-passwords"));
@@ -1135,9 +1142,30 @@ impl Ui {
         Some(open.as_ref()?.groups[gi].entries[ei].field(key).to_string())
     }
 
-    /// Copy a field of the selected entry; the clipboard is cleared again after 12 seconds.
+    /// Copy the current one-time password of the selected entry.
+    fn copy_otp(self: &Rc<Self>) {
+        let totp = {
+            let open = self.open.borrow();
+            let Some((gi, ei)) = self.current_entry() else { return };
+            open.as_ref().and_then(|o| kdbx::otp::Totp::from_entry(&o.groups[gi].entries[ei]))
+        };
+        let Some(t) = totp else {
+            return self.status.set_text("У этой записи не настроен одноразовый пароль (Правка записи → Дополнительно).");
+        };
+        let now = glib::real_time() / 1_000_000;
+        if self.copy_value(t.code(now), true) {
+            self.status.set_text(&format!("Одноразовый пароль скопирован, он действует ещё {} с.", t.seconds_left(now)));
+        }
+    }
+
+    /// Copy a field of the selected entry; the clipboard is cleared again after a while.
     fn copy_field(self: &Rc<Self>, key: &str, secret: bool) {
-        let Some(value) = self.entry_field(key) else { return };
+        if let Some(value) = self.entry_field(key) {
+            self.copy_value(value, secret);
+        }
+    }
+
+    fn copy_value(self: &Rc<Self>, value: String, secret: bool) -> bool {
         let clipboard = self.win.clipboard();
         let text = gtk::glib::Value::from(&value);
         let provider = if secret {
@@ -1147,7 +1175,7 @@ impl Ui {
             gtk::gdk::ContentProvider::for_value(&text)
         };
         if clipboard.set_content(Some(&provider)).is_err() {
-            return;
+            return false;
         }
         let n = self.clip_gen.get() + 1;
         self.clip_gen.set(n);
@@ -1162,6 +1190,7 @@ impl Ui {
                 }
             }
         });
+        true
     }
 
     /// Empty the clipboard if it still holds something we put there.

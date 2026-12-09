@@ -1,6 +1,6 @@
 //! Add or edit an entry (KeePass `PwEntryForm`).
 
-use crate::{genwin, iconpick, strings};
+use crate::{genwin, iconpick, otpform, strings};
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use kdbx::{Entry, Field};
 use std::{cell::{Cell, RefCell}, rc::Rc};
@@ -227,8 +227,26 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     let edit = gtk::Button::with_mnemonic(&tr("m_btnStrEdit", "_Изменить"));
     let del = gtk::Button::with_mnemonic(&tr("m_btnStrDelete", "_Удалить"));
     let sbtn = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    for b in [&add, &edit, &del] {
+    let otp = gtk::Button::with_label("Одноразовый пароль...");
+    for b in [&add, &edit, &del, &otp] {
         sbtn.append(b);
+    }
+    {
+        let (win, extra, refill) = (win.clone(), extra.clone(), refill.clone());
+        otp.connect_clicked(move |_| {
+            let cur = kdbx::otp::Totp::from_entry(&Entry { fields: extra.borrow().clone(), ..Default::default() });
+            let (extra, refill) = (extra.clone(), refill.clone());
+            otpform::show(&win, cur, move |t| {
+                let mut x = extra.borrow_mut();
+                // Replace all earlier settings, KeePass and KeePassXC style alike.
+                x.retain(|f| !f.key.starts_with("TimeOtp-") && f.key != "otp");
+                for (k, v) in t.map(|t| t.to_fields()).unwrap_or_default() {
+                    x.push(Field { key: k.into(), value: v, protected: k.starts_with("TimeOtp-Secret") });
+                }
+                drop(x);
+                refill();
+            });
+        });
     }
     let adv = gtk::Box::new(gtk::Orientation::Vertical, 8);
     for set in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
