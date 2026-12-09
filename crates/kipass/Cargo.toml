@@ -1,0 +1,10 @@
+[package]
+name = "kipass"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "KeePass 2 style password manager for Linux"
+
+[dependencies]
+gtk4 = { version = "0.11.5", features = ["v4_10"] }
+kdbx = { version = "0.1.0", path = "../kdbx" }
