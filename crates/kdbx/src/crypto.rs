@@ -96,6 +96,20 @@ fn load_key_file(data: &[u8]) -> Result<[u8; 32], Error> {
     Ok(sha256(&[data]))
 }
 
+/// A new random key file in the KeePass 2 XML format, version 2.0.
+pub fn generate_key_file() -> Vec<u8> {
+    let key = random(32);
+    let hex: String = key.iter().map(|b| format!("{b:02X}")).collect();
+    let hash: String = sha256(&[&key])[..4].iter().map(|b| format!("{b:02X}")).collect();
+    // 8 hex digits per group, 4 groups per line, as KeePass writes it
+    let lines: Vec<String> = hex.as_bytes().chunks(32).map(|l| l.chunks(8).map(|g| std::str::from_utf8(g).unwrap()).collect::<Vec<_>>().join(" ")).collect();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<KeyFile>\r\n\t<Meta>\r\n\t\t<Version>2.0</Version>\r\n\t</Meta>\r\n\t<Key>\r\n\t\t<Data Hash=\"{hash}\">\r\n\t\t\t{}\r\n\t\t</Data>\r\n\t</Key>\r\n</KeyFile>",
+        lines.join("\r\n\t\t\t")
+    )
+    .into_bytes()
+}
+
 fn key_from_xml(root: &xml::Element) -> Result<[u8; 32], Error> {
     let version = root.child("Meta").map(|m| m.child_text("Version")).unwrap_or("");
     let data = root.child("Key").and_then(|k| k.child("Data")).ok_or_else(|| Error::format("key file has no Data"))?;
@@ -206,5 +220,17 @@ impl InnerStream {
             InnerStream::Salsa20(c) => c.apply_keystream(data),
             InnerStream::ChaCha20(c) => c.apply_keystream(data),
         }
+    }
+}
+
+#[cfg(test)]
+mod key_file_tests {
+    #[test]
+    fn generated_key_file_loads() {
+        let a = super::generate_key_file();
+        let k = super::load_key_file(&a).unwrap();
+        assert!(String::from_utf8(a.clone()).unwrap().contains("<Version>2.0</Version>"));
+        assert_ne!(k, super::load_key_file(&super::generate_key_file()).unwrap());
+        assert_ne!(k, super::sha256(&[&a])); // read as XML, not hashed as a plain file
     }
 }

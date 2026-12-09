@@ -12,7 +12,7 @@ mod model;
 pub mod search;
 pub mod xml;
 
-pub use crypto::CompositeKey;
+pub use crypto::{generate_key_file, CompositeKey};
 pub use format::{write_file_safely, Database, Header};
 pub use model::{Entry, Field, Group};
 

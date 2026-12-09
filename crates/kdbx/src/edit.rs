@@ -431,6 +431,14 @@ impl Database {
         self.move_item("Group", uuid, target_group, now)
     }
 
+    /// Note in the database that the master key was changed now.
+    pub fn touch_master_key(&mut self, now: i64) {
+        let t = time_text(self.header.major, now);
+        if let Some(m) = self.xml.child_mut("Meta") {
+            set_child(m, "MasterKeyChanged", &t);
+        }
+    }
+
     pub fn update_group(&mut self, uuid: &str, name: &str, icon_id: u32, custom_icon: Option<&str>, notes: &str, now: i64) -> Result<(), Error> {
         let major = self.header.major;
         let root = self.root_el_mut()?;

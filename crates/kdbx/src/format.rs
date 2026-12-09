@@ -341,6 +341,15 @@ impl Database {
 
     /// Encrypt the database. All seeds, IVs and the protected-value stream key are
     /// replaced with new random values, as KeePass does on every save.
+    /// Argon2 cost for a new database (KDBX 4 only): memory in bytes and passes.
+    pub fn set_argon2_cost(&mut self, memory_bytes: u64, iterations: u64) {
+        for (name, value) in [("M", memory_bytes), ("I", iterations)] {
+            if let Some(e) = self.header.kdf.0.iter_mut().find(|e| e.0 == name) {
+                e.2 = value.to_le_bytes().to_vec();
+            }
+        }
+    }
+
     pub fn to_bytes(&self, key: &CompositeKey) -> Result<Vec<u8>, Error> {
         let mut h = self.header.clone();
         let v4 = h.major >= 4;

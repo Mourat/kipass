@@ -11,6 +11,7 @@ mod groupform;
 mod grouppick;
 mod iconpick;
 mod icons;
+mod keyform;
 mod menu_def;
 mod prompt;
 mod settings;
@@ -83,6 +84,9 @@ fn main() -> glib::ExitCode {
                                 app.quit();
                             });
                         }
+                    }
+                    if let Some(p) = devtest::env("KIPASS_DEV_NEW_DB") {
+                        ui.create_database(p.into(), prompt::KeyInput { password: Some("test-pass".into()), key_file: None });
                     }
                     if devtest::env("KIPASS_DEV_MOVE").is_some() {
                         let (uuid, last) = { let o = ui.open.borrow(); let o = o.as_ref().unwrap(); (o.groups[0].entries[0].uuid.clone(), o.groups.len() as u32 - 1) };
@@ -374,6 +378,11 @@ impl Ui {
             action
         };
         add("m_menuFileOpenLocal", Box::new(|ui| ui.choose_file()));
+        add("m_menuFileNew", Box::new(|ui| {
+            let u = ui.clone();
+            ui.confirm_discard(move || u.new_database());
+        }));
+        add("m_menuFileChangeMasterKey", Box::new(|ui| ui.change_master_key())).set_enabled(false);
         add("m_menuFileClose", Box::new(|ui| {
             let u = ui.clone();
             ui.confirm_discard(move || u.close_db());
@@ -511,7 +520,7 @@ impl Ui {
         set("m_menuFileClose", open);
         set("m_menuFileLock", open || locked);
         set("m_menuFileSave", self.dirty());
-        for name in ["m_menuFileSaveAsLocal", "m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup", "m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
+        for name in ["m_menuFileSaveAsLocal", "m_menuFileChangeMasterKey", "m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup", "m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
             set(name, open);
         }
         for name in ["m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
@@ -555,11 +564,7 @@ impl Ui {
             glib::spawn_future_local(async move {
                 let path = p.clone();
                 let result = gio::spawn_blocking(move || -> Result<(Database, CompositeKey), kdbx::Error> {
-                    let key_file = match &input.key_file {
-                        Some(f) => Some(std::fs::read(f)?),
-                        None => None,
-                    };
-                    let key = CompositeKey::new(input.password.as_deref(), key_file.as_deref())?;
+                    let key = make_key(&input)?;
                     let db = Database::open(&std::fs::read(&path)?, &key)?;
                     Ok((db, key))
                 })
@@ -572,6 +577,58 @@ impl Ui {
                     Err(_) => ui2.error("Внутренняя ошибка при открытии базы данных."),
                 }
             });
+        });
+    }
+
+    fn new_database(self: &Rc<Self>) {
+        let dlg = gtk::FileDialog::builder().title(strings::plain("KPRes.CreateNewDatabase", "Создать новую базу данных")).initial_name("База.kdbx").build();
+        let ui = self.clone();
+        dlg.save(Some(&self.win), gio::Cancellable::NONE, move |r| {
+            let Some(path) = r.ok().and_then(|f| f.path()) else { return };
+            let u = ui.clone();
+            keyform::show(ui.win.upcast_ref(), &strings::plain("KPRes.CreateMasterKey", "Создание мастер-ключа"), move |input| u.create_database(path.clone(), input));
+        });
+    }
+
+    /// Write a new empty KDBX 4 database protected by `input`, then show it.
+    fn create_database(self: &Rc<Self>, path: PathBuf, input: prompt::KeyInput) {
+        let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "База".into());
+        self.status.set_text("Создание базы данных...");
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let p = path.clone();
+            let result = gio::spawn_blocking(move || -> Result<(Database, CompositeKey), kdbx::Error> {
+                let key = make_key(&input)?;
+                let mut db = Database::new(4, &name);
+                // About one second to open on a normal PC; makes guessing the password slow.
+                db.set_argon2_cost(64 << 20, 10);
+                db.save_to(&key, &p)?;
+                Ok((db, key))
+            })
+            .await;
+            ui.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
+            match result {
+                Ok(Ok((db, key))) => ui.show_db(path, db, key),
+                Ok(Err(e)) => ui.error(&format!("Не удалось создать базу данных.\n\n{}", russian_error(&e))),
+                Err(_) => ui.error("Внутренняя ошибка при создании базы данных."),
+            }
+        });
+    }
+
+    fn change_master_key(self: &Rc<Self>) {
+        let ui = self.clone();
+        keyform::show(self.win.upcast_ref(), &strings::plain("MainForm.m_menuMain.m_menuFileChangeMasterKey", "Изменить мастер-ключ").trim_end_matches('.'), move |input| {
+            let key = match make_key(&input) {
+                Ok(k) => k,
+                Err(e) => return ui.error(&russian_error(&e)),
+            };
+            if let Some(o) = ui.open.borrow_mut().as_mut() {
+                o.key = key;
+                o.db.touch_master_key(glib::real_time() / 1_000_000);
+                o.dirty = true;
+            }
+            ui.update_title();
+            ui.status.set_text("Мастер-ключ изменён. Сохраните базу данных, чтобы изменение вступило в силу.");
         });
     }
 
@@ -1341,6 +1398,14 @@ fn build_menu(items: &[Item]) -> gio::Menu {
         menu.append_section(None, &section);
     }
     menu
+}
+
+fn make_key(input: &prompt::KeyInput) -> Result<CompositeKey, kdbx::Error> {
+    let key_file = match &input.key_file {
+        Some(f) => Some(std::fs::read(f)?),
+        None => None,
+    };
+    CompositeKey::new(input.password.as_deref(), key_file.as_deref())
 }
 
 fn disk_state(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
