@@ -21,6 +21,16 @@ fn main() {
             e.children.push(s);
         }
         db.xml.child_mut("Root").unwrap().child_mut("Group").unwrap().children.push(e);
+        // Exercise the editing code too: change the password (history), add and delete an entry (recycle bin).
+        let root = db.root_group().unwrap().uuid;
+        let mut first = db.root_group().unwrap().entries.remove(0);
+        first.fields[2].value = "changed-pw".into();
+        db.update_entry(&first, 1_800_000_000).unwrap();
+        let mut gone = db.new_entry();
+        gone.fields[0].value = "ToDelete".into();
+        let gone_id = db.add_entry(&root, &gone, 1_800_000_001).unwrap();
+        db.delete_entry(&gone_id, 1_800_000_002, "Recycle Bin").unwrap();
+        db.add_group(&root, "Subgroup", 12, "", 1_800_000_003).unwrap();
         kdbx::write_file_safely(&std::path::Path::new(&dir).join(format!("ours{major}.kdbx")), &db.to_bytes(&key).unwrap()).unwrap();
     }
 }

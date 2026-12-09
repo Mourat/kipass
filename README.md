@@ -12,9 +12,12 @@ Work in progress, stage 1: reading and writing `.kdbx` files, and the main windo
 
 | Stage | What | State |
 |-------|------|-------|
-| 1 | `.kdbx` read/write, main window, master key prompt | done (opening and viewing; editing comes in stage 2) |
-| 2 | Entry editor, password generator, search, clipboard auto-clear, lock | planned |
+| 1 | `.kdbx` read/write, main window, master key prompt | done |
+| 2 | Entry and group editor, password generator, search, clipboard auto-clear, lock, save | done, see limits below |
 | 3 | Auto-type (Wayland needs its own solution) | planned |
+
+Not done yet: right-click menus, drag and drop, several databases at once, changing the master key,
+creating a new database, attachments, TOTP, automatic lock after idle time, password reveal in the list.
 
 ## Build and run (Ubuntu / Debian)
 
