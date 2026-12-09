@@ -5,6 +5,7 @@
 //! read-only views of the groups and entries for the user interface.
 
 mod crypto;
+mod edit;
 pub mod generator;
 mod format;
 mod model;

@@ -49,6 +49,7 @@ pub fn random(n: usize) -> Vec<u8> {
 }
 
 /// What the user types to open a database: a password, a key file, or both.
+#[derive(Clone)]
 pub struct CompositeKey {
     parts: Vec<[u8; 32]>,
 }

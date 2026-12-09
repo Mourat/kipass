@@ -3,7 +3,7 @@
 use crate::xml::Element;
 use crate::{b64_decode, Database};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Field {
     pub key: String,
     pub value: String,
@@ -17,6 +17,7 @@ pub struct Entry {
     pub custom_icon: Option<String>,
     pub fg_color: String,
     pub bg_color: String,
+    pub override_url: String,
     pub tags: Vec<String>,
     pub fields: Vec<Field>,
     /// Attachment names.
@@ -82,7 +83,7 @@ fn custom_icon(e: &Element) -> Option<String> {
     Some(e.child_text("CustomIconUUID").to_string()).filter(|s| !s.is_empty())
 }
 
-fn entry_from(e: &Element) -> Entry {
+pub(crate) fn entry_from(e: &Element) -> Entry {
     let times = e.child("Times");
     let t = |n: &str| times.and_then(|t| parse_time(t.child_text(n)));
     Entry {
@@ -91,6 +92,7 @@ fn entry_from(e: &Element) -> Entry {
         custom_icon: custom_icon(e),
         fg_color: e.child_text("ForegroundColor").into(),
         bg_color: e.child_text("BackgroundColor").into(),
+        override_url: e.child_text("OverrideURL").into(),
         tags: e.child_text("Tags").split([';', ',']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
         fields: e
             .children_named("String")

@@ -136,6 +136,7 @@ impl Kdf {
     }
 }
 
+#[derive(Clone)]
 pub struct Database {
     pub header: Header,
     /// The `<KeePassFile>` element with protected values already decrypted.
@@ -469,6 +470,24 @@ impl Database {
             out.extend(crypto::payload_encrypt(&h.cipher, &cipher_key, &h.iv, &plain)?);
             Ok(out)
         }
+    }
+
+    /// Encrypt and write the database to `path`. The result is opened again and compared with
+    /// the database before the old file is touched; the old file is kept as `<name>.bak`.
+    pub fn save_to(&self, key: &CompositeKey, path: &std::path::Path) -> Result<(), Error> {
+        let bytes = self.to_bytes(key)?;
+        let back = Database::open(&bytes, key)?;
+        let strip = |d: &Database| {
+            let mut x = d.xml.clone();
+            if let Some(m) = x.child_mut("Meta") {
+                m.children.retain(|c| c.name != "HeaderHash");
+            }
+            x
+        };
+        if strip(&back) != strip(self) || back.binaries != self.binaries {
+            return Err(Error::format("the saved data does not match the database; nothing was written"));
+        }
+        write_file_safely(path, &bytes)
     }
 
     /// A new, empty database. KDBX 4 uses AES-256 and Argon2d, KDBX 3 uses AES-256 and AES-KDF.
