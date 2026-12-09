@@ -1,14 +1,28 @@
 # KiPass
 
+[Русская версия](README.ru.md)
+
+![KiPass main window](docs/screenshots/main.png)
+
 KiPass is a copy of the Windows password manager [KeePass 2](https://keepass.info) for Linux.
 It has the same windows, menus, icons and keyboard shortcuts as KeePass 2, and it opens and saves
 the same `.kdbx` files (KDBX 3.1 and 4.x). You can use one database with KeePass on Windows and
 with KiPass on Linux.
 
 It is a native Linux program written in Rust with GTK4. It does not need Mono or .NET.
-It works on Wayland.
+It works on Wayland. The interface language is Russian (texts from the KeePass 2 Russian translation).
 
 Download: [Releases](https://github.com/Mourat/kipass/releases).
+
+## Screenshots
+
+| Entry editor | Password generator |
+|---|---|
+| ![Entry editor](docs/screenshots/entry.png) | ![Password generator](docs/screenshots/generator.png) |
+| **Auto-type: choose an entry** | **Master key** |
+| ![Auto-type entry list](docs/screenshots/autotype.png) | ![Master key prompt](docs/screenshots/master-key.png) |
+
+The screenshots use a demo database with made-up data.
 
 ## Status
 
