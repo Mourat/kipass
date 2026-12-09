@@ -12,6 +12,7 @@ mod iconpick;
 mod icons;
 mod menu_def;
 mod prompt;
+mod settings;
 mod strings;
 
 use gtk4::{self as gtk, gio, glib, prelude::*};
@@ -27,7 +28,16 @@ fn main() -> glib::ExitCode {
     {
         let ui = ui.clone();
         app.connect_activate(move |app| {
-            ui.borrow_mut().get_or_insert_with(|| Ui::new(app)).win.present();
+            if let Some(ui) = ui.borrow().as_ref() {
+                return ui.win.present();
+            }
+            let new = Ui::new(app);
+            *ui.borrow_mut() = Some(new.clone());
+            new.win.present();
+            let st = new.settings.borrow().clone();
+            if let (true, Some(p)) = (st.open_last, st.last_file.filter(|p| p.exists())) {
+                new.open_file(p);
+            }
         });
     }
     {
@@ -91,7 +101,8 @@ fn main() -> glib::ExitCode {
             #[cfg(debug_assertions)]
             if let Some(path) = devtest::env("KIPASS_DEV_SHOT") {
                 let (ui, app) = (ui.clone(), app.clone());
-                glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || {
+                let delay = devtest::env("KIPASS_DEV_DELAY").and_then(|d| d.parse().ok()).unwrap_or(4);
+                glib::timeout_add_local_once(std::time::Duration::from_secs(delay), move || {
                     ui.entry_view.selection().select_path(&gtk::TreePath::from_indices(&[0]));
                     glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
                         devtest::shoot(&ui.win, &path);
@@ -140,6 +151,9 @@ struct Ui {
     force_close: Cell<bool>,
     /// Show passwords in the list and the details instead of asterisks (Ctrl+H, as in KeePass).
     show_passwords: Cell<bool>,
+    settings: RefCell<settings::Settings>,
+    /// Monotonic time (seconds) of the last key press, click or pointer move in the main window.
+    last_input: Cell<i64>,
 }
 
 // Group tree columns: icon, name, group index, expanded
@@ -275,11 +289,14 @@ impl Ui {
             clip_gen: Cell::new(0),
             force_close: Cell::new(false),
             show_passwords: Cell::new(false),
+            settings: RefCell::new(settings::Settings::load()),
+            last_input: Cell::new(glib::monotonic_time() / 1_000_000),
         });
         ui.build_toolbar();
         ui.add_actions(app);
         ui.connect_selection();
         ui.connect_context_menus();
+        ui.watch_idle();
         ui.update_title();
         ui
     }
@@ -374,6 +391,13 @@ impl Ui {
         add("m_menuFindInDatabase", Box::new(|ui| ui.find())).set_enabled(false);
         add("m_menuToolsPwGenerator", Box::new(|ui| genwin::show(ui.win.upcast_ref(), None)));
         add("m_menuHelpAbout", Box::new(|ui| ui.about()));
+        add("m_menuToolsOptions", Box::new(|ui| {
+            let u = ui.clone();
+            settings::show(ui.win.upcast_ref(), &ui.settings.borrow(), move |s| {
+                s.save();
+                *u.settings.borrow_mut() = s;
+            });
+        }));
         add("toggle-passwords", Box::new(|ui| {
             ui.show_passwords.set(!ui.show_passwords.get());
             let keep = ui.current_entry();
@@ -551,6 +575,14 @@ impl Ui {
             return self.error("В базе данных нет корневой группы.");
         }
         let disk = disk_state(&path);
+        {
+            let mut st = self.settings.borrow_mut();
+            if st.last_file.as_ref() != Some(&path) {
+                st.last_file = Some(path.clone());
+                st.save();
+            }
+        }
+        self.last_input.set(glib::monotonic_time() / 1_000_000);
         *self.open.borrow_mut() = Some(OpenDb { path, db, key, groups: Vec::new(), dirty: false, disk });
         self.refresh(None, None);
         self.update_title();
@@ -985,10 +1017,10 @@ impl Ui {
         }
         let n = self.clip_gen.get() + 1;
         self.clip_gen.set(n);
-        const CLEAR_AFTER: u32 = 12;
-        self.status.set_text(&format!("{} Буфер будет очищен через {CLEAR_AFTER} с.", strings::plain("KPRes.ClipboardDataCopied", "Данные скопированы в буфер обмена.")));
+        let clear_after = self.settings.borrow().clip_secs;
+        self.status.set_text(&format!("{} Буфер будет очищен через {clear_after} с.", strings::plain("KPRes.ClipboardDataCopied", "Данные скопированы в буфер обмена.")));
         let ui = Rc::downgrade(self);
-        glib::timeout_add_seconds_local_once(CLEAR_AFTER, move || {
+        glib::timeout_add_seconds_local_once(clear_after, move || {
             if let Some(ui) = ui.upgrade() {
                 if ui.clip_gen.get() == n {
                     ui.clear_clipboard();
@@ -1018,7 +1050,11 @@ impl Ui {
         let locked = self.locked.borrow().clone();
         if let Some(path) = locked {
             self.ask_key(path, None);
-        } else if let Some(path) = self.open.borrow().as_ref().map(|o| o.path.clone()) {
+            return;
+        }
+        // Bound first: an `if let` would hold the borrow while close_db() needs it mutably.
+        let open_path = self.open.borrow().as_ref().map(|o| o.path.clone());
+        if let Some(path) = open_path {
             // Unsaved changes are saved or given up first; then the decrypted data is dropped.
             let ui = self.clone();
             self.confirm_discard(move || {
@@ -1029,6 +1065,57 @@ impl Ui {
                 ui.ask_key(path, None);
             });
         }
+    }
+
+    /// Lock the workspace after the configured time without input, as KeePass does.
+    fn watch_idle(self: &Rc<Self>) {
+        let touch = {
+            let ui = Rc::downgrade(self);
+            move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.last_input.set(glib::monotonic_time() / 1_000_000);
+                }
+            }
+        };
+        let key = gtk::EventControllerKey::new();
+        key.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let t = touch.clone();
+        key.connect_key_pressed(move |_, _, _, _| {
+            t();
+            glib::Propagation::Proceed
+        });
+        self.win.add_controller(key);
+        let click = gtk::GestureClick::new();
+        click.set_button(0);
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let t = touch.clone();
+        click.connect_pressed(move |_, _, _, _| t());
+        self.win.add_controller(click);
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(move |_, _, _| touch());
+        self.win.add_controller(motion);
+
+        let ui = Rc::downgrade(self);
+        glib::timeout_add_seconds_local(5, move || {
+            let Some(ui) = ui.upgrade() else { return glib::ControlFlow::Break };
+            let limit = ui.settings.borrow().lock_secs as i64;
+            let idle = glib::monotonic_time() / 1_000_000 - ui.last_input.get();
+            if limit == 0 || idle < limit || ui.open.borrow().is_none() {
+                return glib::ControlFlow::Continue;
+            }
+            // Not while a dialog is open (an entry being edited), as in KeePass.
+            let main: &gtk::Window = ui.win.upcast_ref();
+            if gtk::Window::list_toplevels().iter().filter_map(|w| w.downcast_ref::<gtk::Window>()).any(|w| w != main && w.is_visible()) {
+                return glib::ControlFlow::Continue;
+            }
+            if ui.dirty() {
+                // Locking would need a "save?" question nobody is there to answer; never drop or overwrite data silently.
+                ui.status.set_text("Автоблокировка отложена: есть несохранённые изменения.");
+                return glib::ControlFlow::Continue;
+            }
+            ui.toggle_lock();
+            glib::ControlFlow::Continue
+        });
     }
 
     fn find(self: &Rc<Self>) {

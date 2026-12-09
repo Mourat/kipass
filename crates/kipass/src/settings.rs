@@ -1,0 +1,110 @@
+//! Program options, kept in ~/.config/kipass/kipass.ini, and the Options window.
+
+use crate::strings;
+use gtk4::{self as gtk, glib, prelude::*};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Seconds until a copied value is removed from the clipboard.
+    pub clip_secs: u32,
+    /// Lock after this many seconds without input in KiPass; 0 = never.
+    pub lock_secs: u32,
+    /// Open the last database again when KiPass starts.
+    pub open_last: bool,
+    pub last_file: Option<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None }
+    }
+}
+
+const GROUP: &str = "General";
+
+fn file() -> PathBuf {
+    glib::user_config_dir().join("kipass").join("kipass.ini")
+}
+
+impl Settings {
+    pub fn load() -> Settings {
+        let d = Settings::default();
+        let kf = glib::KeyFile::new();
+        if kf.load_from_file(file(), glib::KeyFileFlags::NONE).is_err() {
+            return d;
+        }
+        let int = |k: &str, def: u32| kf.integer(GROUP, k).ok().and_then(|v| u32::try_from(v).ok()).unwrap_or(def);
+        Settings {
+            clip_secs: int("ClipboardClearSeconds", d.clip_secs).max(1),
+            lock_secs: int("LockAfterSeconds", d.lock_secs),
+            open_last: kf.boolean(GROUP, "OpenLastFile").unwrap_or(d.open_last),
+            last_file: kf.string(GROUP, "LastFile").ok().filter(|s| !s.is_empty()).map(|s| PathBuf::from(s.as_str())),
+        }
+    }
+
+    pub fn save(&self) {
+        let kf = glib::KeyFile::new();
+        kf.set_integer(GROUP, "ClipboardClearSeconds", self.clip_secs as i32);
+        kf.set_integer(GROUP, "LockAfterSeconds", self.lock_secs as i32);
+        kf.set_boolean(GROUP, "OpenLastFile", self.open_last);
+        kf.set_string(GROUP, "LastFile", &self.last_file.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+        let f = file();
+        if let Some(dir) = f.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Losing the options is not worth bothering the user with an error dialog.
+        let _ = kf.save_to_file(&f);
+    }
+}
+
+pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'static) {
+    let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title(strings::plain("OptionsForm.#title", "Настройки")).build();
+    let grid = gtk::Grid::builder().row_spacing(10).column_spacing(10).margin_top(14).margin_bottom(14).margin_start(14).margin_end(14).build();
+
+    let clip = gtk::SpinButton::with_range(1.0, 3600.0, 1.0);
+    clip.set_value(cur.clip_secs as f64);
+    let lock_on = gtk::CheckButton::with_label(&strings::plain("KPRes.LockAfterTime", "Блокировать при неактивности (сек)").replace("KeePass", "KiPass"));
+    lock_on.set_active(cur.lock_secs > 0);
+    let lock = gtk::SpinButton::with_range(10.0, 86_400.0, 10.0);
+    lock.set_value(if cur.lock_secs > 0 { cur.lock_secs } else { 300 } as f64);
+    lock_on.bind_property("active", &lock, "sensitive").sync_create().build();
+    let open_last = gtk::CheckButton::with_label(&strings::plain("KPRes.AutoRememberOpenLastFile", "Открывать последнюю базу данных при запуске"));
+    open_last.set_active(cur.open_last);
+
+    let l = gtk::Label::builder().label(strings::plain("KPRes.ClipboardClearTime", "Автоочистка буфера обмена (сек)")).xalign(0.0).build();
+    grid.attach(&l, 0, 0, 1, 1);
+    grid.attach(&clip, 1, 0, 1, 1);
+    grid.attach(&lock_on, 0, 1, 1, 1);
+    grid.attach(&lock, 1, 1, 1, 1);
+    grid.attach(&open_last, 0, 2, 2, 1);
+
+    let ok = gtk::Button::with_label(&strings::plain("OptionsForm.m_btnOK", "OK"));
+    ok.add_css_class("suggested-action");
+    let cancel = gtk::Button::with_label(&strings::plain("OptionsForm.m_btnCancel", "Отмена"));
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    buttons.set_halign(gtk::Align::End);
+    buttons.set_margin_top(6);
+    buttons.append(&ok);
+    buttons.append(&cancel);
+    grid.attach(&buttons, 0, 3, 2, 1);
+    win.set_child(Some(&grid));
+    win.set_default_widget(Some(&ok));
+    {
+        let win = win.clone();
+        cancel.connect_clicked(move |_| win.close());
+    }
+    {
+        let (win, cur) = (win.clone(), cur.clone());
+        ok.connect_clicked(move |_| {
+            on_ok(Settings {
+                clip_secs: clip.value() as u32,
+                lock_secs: if lock_on.is_active() { lock.value() as u32 } else { 0 },
+                open_last: open_last.is_active(),
+                last_file: cur.last_file.clone(),
+            });
+            win.close();
+        });
+    }
+    win.present();
+}
