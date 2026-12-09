@@ -4,8 +4,11 @@
 
 #[cfg(debug_assertions)]
 mod devtest;
+mod entryform;
 mod find;
 mod genwin;
+mod groupform;
+mod iconpick;
 mod icons;
 mod menu_def;
 mod prompt;
@@ -43,6 +46,22 @@ fn main() -> glib::ExitCode {
                     if let Some(t) = devtest::env("KIPASS_DEV_QUICK") {
                         ui.quick.set_text(&t);
                     }
+                    if let Some(title) = devtest::env("KIPASS_DEV_ADD_ENTRY") {
+                        // Add an entry to the open TEST database and save it, to check the whole save path.
+                        let ui2 = ui.clone();
+                        ui.edit(move |db, now| {
+                            let root = db.root_group().map(|g| g.uuid).unwrap_or_default();
+                            let mut e = db.new_entry();
+                            e.fields[0].value = title.clone();
+                            e.fields[2].value = "pässword-ключ".into();
+                            let u = db.add_entry(&root, &e, now)?;
+                            Ok(Some((Some(root), Some(u))))
+                        });
+                        ui2.save(None);
+                    }
+                    if devtest::env("KIPASS_DEV_ACTION").is_some() {
+                        ui.entry_view.selection().select_path(&gtk::TreePath::from_indices(&[0]));
+                    }
                     if let Some(a) = devtest::env("KIPASS_DEV_ACTION") {
                         gtk::prelude::ActionGroupExt::activate_action(&ui.win, &a, None);
                     }
@@ -78,7 +97,12 @@ fn main() -> glib::ExitCode {
 struct OpenDb {
     path: PathBuf,
     db: Database,
+    key: CompositeKey,
     groups: Vec<Group>,
+    /// Changed since it was opened or saved.
+    dirty: bool,
+    /// Size and modification time of the file when we last read or wrote it.
+    disk: Option<(std::time::SystemTime, u64)>,
 }
 
 struct Ui {
@@ -101,6 +125,8 @@ struct Ui {
     last_query: RefCell<kdbx::search::Query>,
     /// Counts clipboard copies so that an old timer never clears a newer copy.
     clip_gen: Cell<u32>,
+    /// Set once the user has decided about unsaved changes, so closing the window goes through.
+    force_close: Cell<bool>,
 }
 
 // Group tree columns: icon, name, group index, expanded
@@ -234,6 +260,7 @@ impl Ui {
             results: RefCell::new(None),
             last_query: RefCell::new(kdbx::search::Query::default()),
             clip_gen: Cell::new(0),
+            force_close: Cell::new(false),
         });
         ui.build_toolbar();
         ui.add_actions(app);
@@ -309,7 +336,20 @@ impl Ui {
             action
         };
         add("m_menuFileOpenLocal", Box::new(|ui| ui.choose_file()));
-        add("m_menuFileClose", Box::new(|ui| ui.close_db())).set_enabled(false);
+        add("m_menuFileClose", Box::new(|ui| {
+            let u = ui.clone();
+            ui.confirm_discard(move || u.close_db());
+        }))
+        .set_enabled(false);
+        add("m_menuFileSave", Box::new(|ui| ui.save(None))).set_enabled(false);
+        add("m_menuFileSaveAsLocal", Box::new(|ui| ui.save_as())).set_enabled(false);
+        add("m_menuEntryAdd", Box::new(|ui| ui.add_entry())).set_enabled(false);
+        add("m_menuEntryEdit", Box::new(|ui| ui.edit_entry())).set_enabled(false);
+        add("m_menuEntryDuplicate", Box::new(|ui| ui.duplicate_entry())).set_enabled(false);
+        add("m_menuEntryDelete", Box::new(|ui| ui.delete_entry())).set_enabled(false);
+        add("m_menuGroupAdd", Box::new(|ui| ui.add_group())).set_enabled(false);
+        add("m_menuGroupEdit", Box::new(|ui| ui.edit_group())).set_enabled(false);
+        add("m_menuGroupDelete", Box::new(|ui| ui.delete_group())).set_enabled(false);
         add("m_menuFileExit", Box::new(|ui| ui.win.close()));
         add("m_menuFileLock", Box::new(|ui| ui.toggle_lock())).set_enabled(false);
         add("m_menuEntryCopyUserName", Box::new(|ui| ui.copy_field("UserName", false))).set_enabled(false);
@@ -322,7 +362,8 @@ impl Ui {
 
         // KeePass shortcuts for the commands that work in this version.
         for (cmd, accel) in menu_def::SHORTCUTS {
-            if self.win.lookup_action(cmd).is_some() {
+            // Plain keys (Delete, Return) are handled on the lists themselves so that text fields keep working.
+            if self.win.lookup_action(cmd).is_some() && accel.contains('>') {
                 let accel = lowercase_key(accel);
                 app.set_accels_for_action(&format!("win.{cmd}"), &[accel.as_str()]);
             }
@@ -339,6 +380,43 @@ impl Ui {
                     ui.fill_entries();
                 }
             }
+        });
+        let ui = Rc::downgrade(self);
+        self.entry_view.connect_row_activated(move |_, _, _| {
+            if let Some(ui) = ui.upgrade() {
+                ui.edit_entry();
+            }
+        });
+        for (view, is_entry) in [(&self.entry_view, true), (&self.group_view, false)] {
+            let key = gtk::EventControllerKey::new();
+            let ui = Rc::downgrade(self);
+            key.connect_key_pressed(move |_, k, _, _| {
+                let Some(ui) = ui.upgrade() else { return glib::Propagation::Proceed };
+                if k == gtk::gdk::Key::Delete {
+                    if is_entry {
+                        ui.delete_entry();
+                    } else {
+                        ui.delete_group();
+                    }
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
+            view.add_controller(key);
+        }
+        let ui = Rc::downgrade(self);
+        self.win.connect_close_request(move |_| {
+            let Some(ui) = ui.upgrade() else { return glib::Propagation::Proceed };
+            if ui.force_close.get() || !ui.dirty() {
+                ui.clear_clipboard();
+                return glib::Propagation::Proceed;
+            }
+            let u = ui.clone();
+            ui.confirm_discard(move || {
+                u.force_close.set(true);
+                u.win.close();
+            });
+            glib::Propagation::Stop
         });
         let ui = Rc::downgrade(self);
         self.quick.connect_activate(move |q| {
@@ -362,7 +440,7 @@ impl Ui {
 
     fn update_title(&self) {
         let title = match &*self.open.borrow() {
-            Some(o) => format!("{} - {APP_NAME}", o.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            Some(o) => format!("{}{} - {APP_NAME}", if o.dirty { "* " } else { "" }, o.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             None => match &*self.locked.borrow() {
                 Some(p) => format!("{} [{}] - {APP_NAME}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), strings::plain("KPRes.Locked", "Заблокировано")),
                 None => APP_NAME.to_string(),
@@ -377,6 +455,10 @@ impl Ui {
         };
         set("m_menuFileClose", open);
         set("m_menuFileLock", open || locked);
+        set("m_menuFileSave", self.dirty());
+        for name in ["m_menuFileSaveAsLocal", "m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
+            set(name, open);
+        }
         for name in ["m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
             set(name, open);
         }
@@ -404,7 +486,8 @@ impl Ui {
 
     /// Ask for the master key, decrypt in a worker thread, then show the database.
     fn open_file(self: &Rc<Self>, path: PathBuf) {
-        self.ask_key(path, None);
+        let ui = self.clone();
+        self.confirm_discard(move || ui.ask_key(path, None));
     }
 
     fn ask_key(self: &Rc<Self>, path: PathBuf, error: Option<String>) {
@@ -416,18 +499,19 @@ impl Ui {
             let ui2 = ui.clone();
             glib::spawn_future_local(async move {
                 let path = p.clone();
-                let result = gio::spawn_blocking(move || -> Result<Database, kdbx::Error> {
+                let result = gio::spawn_blocking(move || -> Result<(Database, CompositeKey), kdbx::Error> {
                     let key_file = match &input.key_file {
                         Some(f) => Some(std::fs::read(f)?),
                         None => None,
                     };
                     let key = CompositeKey::new(input.password.as_deref(), key_file.as_deref())?;
-                    Database::open(&std::fs::read(&path)?, &key)
+                    let db = Database::open(&std::fs::read(&path)?, &key)?;
+                    Ok((db, key))
                 })
                 .await;
                 ui2.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
                 match result {
-                    Ok(Ok(db)) => ui2.show_db(p, db),
+                    Ok(Ok((db, key))) => ui2.show_db(p, db, key),
                     Ok(Err(kdbx::Error::WrongKey)) => ui2.ask_key(p, Some("Неверный мастер-пароль или ключевой файл.".into())),
                     Ok(Err(e)) => ui2.error(&format!("Не удалось открыть базу данных.\n\n{}", russian_error(&e))),
                     Err(_) => ui2.error("Внутренняя ошибка при открытии базы данных."),
@@ -436,20 +520,263 @@ impl Ui {
         });
     }
 
-    fn show_db(self: &Rc<Self>, path: PathBuf, db: Database) {
+    fn show_db(self: &Rc<Self>, path: PathBuf, db: Database, key: CompositeKey) {
         self.close_db();
         *self.locked.borrow_mut() = None;
-        let Some(root) = db.root_group() else {
+        if db.root_group().is_none() {
             return self.error("В базе данных нет корневой группы.");
-        };
-        let mut groups = Vec::new();
-        add_group(&self.group_store, None, &root, &db, &mut groups);
-        *self.open.borrow_mut() = Some(OpenDb { path, db, groups });
-        self.update_title();
-        expand_groups(&self.group_view, &self.group_store, None);
-        if let Some(first) = self.group_store.iter_first() {
-            self.group_view.selection().select_iter(&first);
         }
+        let disk = disk_state(&path);
+        *self.open.borrow_mut() = Some(OpenDb { path, db, key, groups: Vec::new(), dirty: false, disk });
+        self.refresh(None, None);
+        self.update_title();
+    }
+
+    /// Rebuild the group tree from the database and select a group (and entry) again.
+    fn refresh(&self, group: Option<String>, entry: Option<String>) {
+        let previous = group.or_else(|| self.selected_group().and_then(|gi| self.open.borrow().as_ref().and_then(|o| o.groups.get(gi)).map(|g| g.uuid.clone())));
+        *self.results.borrow_mut() = None;
+        self.group_view.selection().unselect_all();
+        self.group_store.clear();
+        self.entry_store.clear();
+        {
+            let mut open = self.open.borrow_mut();
+            let Some(o) = open.as_mut() else { return };
+            let Some(root) = o.db.root_group() else { return };
+            o.groups.clear();
+            add_group(&self.group_store, None, &root, &o.db, &mut o.groups);
+        }
+        expand_groups(&self.group_view, &self.group_store, None);
+        let gi = self.open.borrow().as_ref().and_then(|o| previous.as_ref().and_then(|u| o.groups.iter().position(|g| &g.uuid == u))).unwrap_or(0) as u32;
+        if let Some(it) = find_group_iter(&self.group_store, None, gi) {
+            self.group_view.expand_to_path(&self.group_store.path(&it));
+            self.group_view.selection().select_iter(&it);
+        }
+        if let Some(uuid) = entry {
+            let open = self.open.borrow();
+            if let (Some(o), Some(gi)) = (open.as_ref(), self.selected_group()) {
+                if let Some(ei) = o.groups[gi].entries.iter().position(|e| e.uuid == uuid) {
+                    if let Some(it) = self.entry_store.iter_nth_child(None, ei as i32) {
+                        self.entry_view.selection().select_iter(&it);
+                    }
+                }
+            }
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.open.borrow().as_ref().is_some_and(|o| o.dirty)
+    }
+
+    /// Record an edit made through `change`, then redraw.
+    fn edit(self: &Rc<Self>, change: impl FnOnce(&mut Database, i64) -> Result<Option<(Option<String>, Option<String>)>, kdbx::Error>) {
+        let now = glib::real_time() / 1_000_000;
+        let result = {
+            let mut open = self.open.borrow_mut();
+            let Some(o) = open.as_mut() else { return };
+            change(&mut o.db, now).inspect(|r| o.dirty |= r.is_some())
+        };
+        match result {
+            Ok(Some((group, entry))) => {
+                self.refresh(group, entry);
+                self.update_title();
+            }
+            Ok(None) => {} // nothing was changed
+            Err(e) => self.error(&russian_error(&e)),
+        }
+    }
+
+    fn selected_group_uuid(&self) -> Option<String> {
+        let gi = self.selected_group().or_else(|| self.current_entry().map(|(g, _)| g))?;
+        self.open.borrow().as_ref().map(|o| o.groups[gi].uuid.clone())
+    }
+
+    fn selected_entry_uuid(&self) -> Option<String> {
+        let (gi, ei) = self.current_entry()?;
+        self.open.borrow().as_ref().map(|o| o.groups[gi].entries[ei].uuid.clone())
+    }
+
+    fn add_entry(self: &Rc<Self>) {
+        let Some(group) = self.selected_group_uuid().or_else(|| self.open.borrow().as_ref().and_then(|o| o.groups.first().map(|g| g.uuid.clone()))) else { return };
+        let (entry, group_name) = {
+            let open = self.open.borrow();
+            let Some(o) = open.as_ref() else { return };
+            (o.db.new_entry(), o.groups.iter().find(|g| g.uuid == group).map(|g| g.name.clone()).unwrap_or_default())
+        };
+        let ui = self.clone();
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Добавить запись"), entry, group_name, custom_icon: None, history: vec![] }, move |e| {
+            let g = group.clone();
+            ui.edit(move |db, now| {
+                let uuid = db.add_entry(&g, &e, now)?;
+                Ok(Some((Some(g), Some(uuid))))
+            });
+        });
+    }
+
+    fn edit_entry(self: &Rc<Self>) {
+        let Some((gi, ei)) = self.current_entry() else { return };
+        let (entry, group_name, group, custom_icon, history) = {
+            let open = self.open.borrow();
+            let Some(o) = open.as_ref() else { return };
+            let e = o.groups[gi].entries[ei].clone();
+            let ci = e.custom_icon.as_deref().and_then(|u| o.db.custom_icon_png(u)).and_then(icons::from_png);
+            let h = o.db.entry_history(&e.uuid);
+            (e, o.groups[gi].name.clone(), o.groups[gi].uuid.clone(), ci, h)
+        };
+        let ui = self.clone();
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", "Правка записи"), entry, group_name, custom_icon, history }, move |e| {
+            let g = group.clone();
+            ui.edit(move |db, now| {
+                if !db.update_entry(&e, now)? {
+                    return Ok(None);
+                }
+                Ok(Some((Some(g), Some(e.uuid.clone()))))
+            });
+        });
+    }
+
+    fn duplicate_entry(self: &Rc<Self>) {
+        let (Some(uuid), Some(group)) = (self.selected_entry_uuid(), self.selected_group_uuid()) else { return };
+        let suffix = format!(" - {}", strings::plain("KPRes.CopyOfItem", "Копия"));
+        self.edit(move |db, now| {
+            let new = db.duplicate_entry(&uuid, now, &suffix)?;
+            Ok(Some((Some(group), Some(new))))
+        });
+    }
+
+    fn delete_entry(self: &Rc<Self>) {
+        let Some(uuid) = self.selected_entry_uuid() else { return };
+        let Some(group) = self.selected_group_uuid() else { return };
+        let ui = self.clone();
+        self.ask("Удалить выбранную запись?", "Если в базе включена корзина, запись переместится в неё. Из корзины запись удаляется окончательно.", &["Удалить", "Отмена"], move |i| {
+            if i == 0 {
+                ui.edit(move |db, now| {
+                    db.delete_entry(&uuid, now, &strings::plain("KPRes.RecycleBin", "Корзина"))?;
+                    Ok(Some((Some(group), None)))
+                });
+            }
+        });
+    }
+
+    fn add_group(self: &Rc<Self>) {
+        let Some(parent) = self.selected_group_uuid() else { return };
+        let ui = self.clone();
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.AddGroup", "Добавить группу"), groupform::GroupData { name: String::new(), notes: String::new(), icon_id: 48 }, move |g| {
+            let parent = parent.clone();
+            ui.edit(move |db, now| {
+                let u = db.add_group(&parent, &g.name, g.icon_id, &g.notes, now)?;
+                Ok(Some((Some(u), None)))
+            });
+        });
+    }
+
+    fn edit_group(self: &Rc<Self>) {
+        let Some(gi) = self.selected_group() else { return };
+        let g = match self.open.borrow().as_ref() {
+            Some(o) => o.groups[gi].clone(),
+            None => return,
+        };
+        let ui = self.clone();
+        let uuid = g.uuid.clone();
+        let custom = g.custom_icon.clone();
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.EditGroup", "Правка группы"), groupform::GroupData { name: g.name, notes: g.notes, icon_id: g.icon_id }, move |d| {
+            let (uuid, custom) = (uuid.clone(), custom.clone());
+            ui.edit(move |db, now| {
+                // keep a custom icon unless a standard one was picked
+                let keep = if d.icon_id == g.icon_id { custom.as_deref() } else { None };
+                db.update_group(&uuid, &d.name, d.icon_id, keep, &d.notes, now)?;
+                Ok(Some((Some(uuid.clone()), None)))
+            });
+        });
+    }
+
+    fn delete_group(self: &Rc<Self>) {
+        let Some(uuid) = self.selected_group_uuid() else { return };
+        let ui = self.clone();
+        self.ask("Удалить выбранную группу со всем содержимым?", "Если в базе включена корзина, группа переместится в неё.", &["Удалить", "Отмена"], move |i| {
+            if i == 0 {
+                ui.edit(move |db, now| {
+                    db.delete_group(&uuid, now, &strings::plain("KPRes.RecycleBin", "Корзина"))?;
+                    Ok(Some((None, None)))
+                });
+            }
+        });
+    }
+
+    /// A question with buttons; `answer` gets the index of the pressed button (the last one counts as Cancel).
+    fn ask(&self, message: &str, detail: &str, buttons: &[&str], answer: impl FnOnce(usize) + 'static) {
+        let dlg = gtk::AlertDialog::builder().message(message).detail(detail).buttons(buttons).cancel_button(buttons.len() as i32 - 1).default_button(0).modal(true).build();
+        dlg.choose(Some(&self.win), gio::Cancellable::NONE, move |r| answer(r.map_or(usize::MAX, |i| i as usize)));
+    }
+
+    /// Run `then` once unsaved changes are saved or given up; do nothing if the user cancels.
+    fn confirm_discard(self: &Rc<Self>, then: impl FnOnce() + 'static) {
+        if !self.dirty() {
+            return then();
+        }
+        let ui = self.clone();
+        self.ask(&strings::plain("KPRes.FileSaveQ", "Сохранить базу данных?"), &strings::plain("KPRes.FileSaveQClosing", "В базе данных есть несохранённые изменения."), &["Сохранить", "Не сохранять", "Отмена"], move |i| match i {
+            0 => ui.save(Some(Box::new(then))),
+            1 => then(),
+            _ => {}
+        });
+    }
+
+    fn save(self: &Rc<Self>, then: Option<Box<dyn FnOnce()>>) {
+        let (path, disk) = match self.open.borrow().as_ref() {
+            Some(o) => (o.path.clone(), o.disk),
+            None => return,
+        };
+        // The file may sit in a synchronised folder: do not overwrite changes made elsewhere unnoticed.
+        if disk.is_some() && disk_state(&path) != disk {
+            let ui = self.clone();
+            self.ask("Файл на диске был изменён после открытия.", "Возможно, его обновила синхронизация или другая программа. Если сохранить сейчас, те изменения будут потеряны (старая версия останется рядом в файле .bak).", &["Перезаписать", "Отмена"], move |i| {
+                if i == 0 {
+                    ui.save_now(path, then);
+                }
+            });
+        } else {
+            self.save_now(path, then);
+        }
+    }
+
+    fn save_now(self: &Rc<Self>, path: PathBuf, then: Option<Box<dyn FnOnce()>>) {
+        let (db, key) = match self.open.borrow().as_ref() {
+            Some(o) => (o.db.clone(), o.key.clone()),
+            None => return,
+        };
+        self.status.set_text("Сохранение...");
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let p = path.clone();
+            let result = gio::spawn_blocking(move || db.save_to(&key, &p)).await;
+            ui.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
+            match result {
+                Ok(Ok(())) => {
+                    if let Some(o) = ui.open.borrow_mut().as_mut() {
+                        o.dirty = false;
+                        o.path = path.clone();
+                        o.disk = disk_state(&path);
+                    }
+                    ui.update_title();
+                    if let Some(f) = then {
+                        f();
+                    }
+                }
+                Ok(Err(e)) => ui.error(&format!("Не удалось сохранить базу данных. Файл не изменён.\n\n{}", russian_error(&e))),
+                Err(_) => ui.error("Внутренняя ошибка при сохранении."),
+            }
+        });
+    }
+
+    fn save_as(self: &Rc<Self>) {
+        let dlg = gtk::FileDialog::builder().title(strings::plain("MainForm.m_menuMain.m_menuFileSaveAsLocal", "Сохранить в файле").trim_end_matches('.')).initial_name("database.kdbx").build();
+        let ui = self.clone();
+        dlg.save(Some(&self.win), gio::Cancellable::NONE, move |r| {
+            if let Some(p) = r.ok().and_then(|f| f.path()) {
+                ui.save_now(p, None);
+            }
+        });
     }
 
     fn close_db(&self) {
@@ -608,12 +935,15 @@ impl Ui {
         if let Some(path) = locked {
             self.ask_key(path, None);
         } else if let Some(path) = self.open.borrow().as_ref().map(|o| o.path.clone()) {
-            // Forget the decrypted database, then ask for the key again.
-            self.close_db();
-            *self.locked.borrow_mut() = Some(path.clone());
-            self.status.set_text(&strings::plain("KPRes.Locked", "Заблокировано"));
-            self.update_title();
-            self.ask_key(path, None);
+            // Unsaved changes are saved or given up first; then the decrypted data is dropped.
+            let ui = self.clone();
+            self.confirm_discard(move || {
+                ui.close_db();
+                *ui.locked.borrow_mut() = Some(path.clone());
+                ui.status.set_text(&strings::plain("KPRes.Locked", "Заблокировано"));
+                ui.update_title();
+                ui.ask_key(path, None);
+            });
         }
     }
 
@@ -770,4 +1100,24 @@ fn build_menu(items: &[Item]) -> gio::Menu {
         menu.append_section(None, &section);
     }
     menu
+}
+
+fn disk_state(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+fn find_group_iter(store: &gtk::TreeStore, parent: Option<&gtk::TreeIter>, id: u32) -> Option<gtk::TreeIter> {
+    let mut it = store.iter_children(parent)?;
+    loop {
+        if store.get::<u32>(&it, G_ID as i32) == id {
+            return Some(it);
+        }
+        if let Some(f) = find_group_iter(store, Some(&it), id) {
+            return Some(f);
+        }
+        if !store.iter_next(&mut it) {
+            return None;
+        }
+    }
 }

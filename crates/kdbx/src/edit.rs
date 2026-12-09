@@ -220,7 +220,12 @@ impl Database {
         let p = find_path(root, "Entry", &e.uuid).ok_or_else(|| Error::format("entry not found"))?;
         let el = at_mut(root, &p);
         let old = entry_from(el);
-        if old.icon_id == e.icon_id && old.custom_icon == e.custom_icon && old.fg_color == e.fg_color && old.bg_color == e.bg_color && old.override_url == e.override_url && old.tags == e.tags && old.fields == e.fields && old.expires == e.expires && (!e.expires || old.expiry == e.expiry) {
+        let sorted = |v: &[Field]| {
+            let mut v = v.to_vec();
+            v.sort_by(|a, b| a.key.cmp(&b.key));
+            v
+        };
+        if old.icon_id == e.icon_id && old.custom_icon == e.custom_icon && old.fg_color == e.fg_color && old.bg_color == e.bg_color && old.override_url == e.override_url && old.tags == e.tags && sorted(&old.fields) == sorted(&e.fields) && old.expires == e.expires && (!e.expires || old.expiry == e.expiry) {
             return Ok(false);
         }
         let mut snapshot = el.clone();
