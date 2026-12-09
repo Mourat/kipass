@@ -15,6 +15,8 @@ pub struct Options {
     pub brackets: bool,
     /// Extra characters to draw from.
     pub custom: String,
+    /// Characters that are never used, even if a set above contains them.
+    pub exclude: String,
     /// Leave out characters that look alike: O 0 l 1 I |
     pub exclude_lookalike: bool,
     /// Use every character at most once.
@@ -23,7 +25,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { length: 20, upper: true, lower: true, digits: true, minus: false, underline: false, space: false, special: false, brackets: false, custom: String::new(), exclude_lookalike: true, unique: false }
+        Options { length: 20, upper: true, lower: true, digits: true, minus: false, underline: false, space: false, special: false, brackets: false, custom: String::new(), exclude: String::new(), exclude_lookalike: true, unique: false }
     }
 }
 
@@ -47,6 +49,7 @@ impl Options {
         if self.exclude_lookalike {
             set.retain(|c| !"O0l1I|".contains(*c));
         }
+        set.retain(|c| !self.exclude.contains(*c));
         let mut seen = std::collections::HashSet::new();
         set.retain(|c| seen.insert(*c));
         set
@@ -117,6 +120,12 @@ mod tests {
         assert_eq!(p.chars().collect::<std::collections::HashSet<_>>().len(), 8);
         assert!(generate(&Options { length: 99, digits: true, upper: false, lower: false, unique: true, ..Default::default() }).is_err());
         assert!(generate(&Options { upper: false, lower: false, digits: false, ..Default::default() }).is_err());
+    }
+
+    #[test]
+    fn exclude_removes_characters() {
+        let o = Options { length: 200, exclude: "abcdefghijklmnopqrstuvwxyz".into(), upper: false, digits: true, ..Default::default() };
+        assert!(generate(&o).unwrap().chars().all(|c| c.is_ascii_digit()));
     }
 
     #[test]

@@ -4,6 +4,8 @@
 
 #[cfg(debug_assertions)]
 mod devtest;
+mod find;
+mod genwin;
 mod icons;
 mod menu_def;
 mod prompt;
@@ -12,7 +14,7 @@ mod strings;
 use gtk4::{self as gtk, gio, glib, prelude::*};
 use kdbx::{CompositeKey, Database, Entry, Group};
 use menu_def::{Item, MENU};
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc};
 
 const APP_NAME: &str = "KiPass";
 
@@ -32,6 +34,29 @@ fn main() -> glib::ExitCode {
             ui.win.present();
             if let Some(p) = files.first().and_then(|f| f.path()) {
                 ui.open_file(p);
+            }
+            #[cfg(debug_assertions)]
+            {
+                // Test hooks: run a window action or a quick search, then screenshot the active window.
+                let (ui, app) = (ui.clone(), app.clone());
+                glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+                    if let Some(t) = devtest::env("KIPASS_DEV_QUICK") {
+                        ui.quick.set_text(&t);
+                    }
+                    if let Some(a) = devtest::env("KIPASS_DEV_ACTION") {
+                        gtk::prelude::ActionGroupExt::activate_action(&ui.win, &a, None);
+                    }
+                    if let Some(path) = devtest::env("KIPASS_DEV_DIALOG_SHOT") {
+                        glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+                            // Dialogs are plain toplevels, not application windows: take the newest one.
+                            let main: &gtk::Window = ui.win.upcast_ref();
+                            let tops = gtk::Window::list_toplevels();
+                            let w = tops.iter().filter_map(|w| w.clone().downcast::<gtk::Window>().ok()).find(|w| w != main && w.is_visible());
+                            devtest::shoot(w.as_ref().unwrap_or(main), &path);
+                            app.quit();
+                        });
+                    }
+                });
             }
             #[cfg(debug_assertions)]
             if let Some(path) = devtest::env("KIPASS_DEV_SHOT") {
@@ -67,7 +92,15 @@ struct Ui {
     toolbar: gtk::Box,
     status: gtk::Label,
     selected: gtk::Label,
+    quick: gtk::SearchEntry,
     open: RefCell<Option<OpenDb>>,
+    /// Path of the database while the workspace is locked.
+    locked: RefCell<Option<PathBuf>>,
+    /// (group, entry) pairs of the current search; `None` while a group is shown.
+    results: RefCell<Option<Vec<(usize, usize)>>>,
+    last_query: RefCell<kdbx::search::Query>,
+    /// Counts clipboard copies so that an old timer never clears a newer copy.
+    clip_gen: Cell<u32>,
 }
 
 // Group tree columns: icon, name, group index, expanded
@@ -75,7 +108,7 @@ const G_ICON: u32 = 0;
 const G_NAME: u32 = 1;
 const G_ID: u32 = 2;
 const G_EXPANDED: u32 = 3;
-// Entry list columns: icon, title, user, password, url, notes, entry index, expired
+// Entry list columns: icon, title, user, password, url, notes, entry index, expired, group index
 const E_COLS: [(&str, &str); 5] = [("Title", "Название"), ("UserName", "Логин"), ("Password", "Пароль"), ("URL", "URL"), ("Notes", "Заметки")];
 
 impl Ui {
@@ -118,6 +151,7 @@ impl Ui {
             String::static_type(),
             u32::static_type(),
             bool::static_type(),
+            u32::static_type(),
         ]);
         let entry_view = gtk::TreeView::with_model(&entry_store);
         entry_view.set_enable_search(false);
@@ -194,7 +228,12 @@ impl Ui {
             toolbar,
             status,
             selected,
+            quick: gtk::SearchEntry::builder().placeholder_text(strings::plain("KPRes.Search", "Поиск...")).sensitive(false).width_chars(22).build(),
             open: RefCell::new(None),
+            locked: RefCell::new(None),
+            results: RefCell::new(None),
+            last_query: RefCell::new(kdbx::search::Query::default()),
+            clip_gen: Cell::new(0),
         });
         ui.build_toolbar();
         ui.add_actions(app);
@@ -244,8 +283,7 @@ impl Ui {
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         self.toolbar.append(&spacer);
-        let quick = gtk::SearchEntry::builder().placeholder_text(strings::plain("KPRes.Search", "Поиск...")).sensitive(false).width_chars(22).build();
-        self.toolbar.append(&quick);
+        self.toolbar.append(&self.quick);
         let close = gtk::Button::new();
         close.add_css_class("flat");
         if let Some(t) = icons::toolbar("B16x16_File_Close") {
@@ -273,6 +311,13 @@ impl Ui {
         add("m_menuFileOpenLocal", Box::new(|ui| ui.choose_file()));
         add("m_menuFileClose", Box::new(|ui| ui.close_db())).set_enabled(false);
         add("m_menuFileExit", Box::new(|ui| ui.win.close()));
+        add("m_menuFileLock", Box::new(|ui| ui.toggle_lock())).set_enabled(false);
+        add("m_menuEntryCopyUserName", Box::new(|ui| ui.copy_field("UserName", false))).set_enabled(false);
+        add("m_menuEntryCopyPassword", Box::new(|ui| ui.copy_field("Password", true))).set_enabled(false);
+        add("m_menuEntryCopyUrl", Box::new(|ui| ui.copy_field("URL", false))).set_enabled(false);
+        add("m_menuEntryOpenUrl", Box::new(|ui| ui.open_url())).set_enabled(false);
+        add("m_menuFindInDatabase", Box::new(|ui| ui.find())).set_enabled(false);
+        add("m_menuToolsPwGenerator", Box::new(|ui| genwin::show(ui.win.upcast_ref(), None)));
         add("m_menuHelpAbout", Box::new(|ui| ui.about()));
 
         // KeePass shortcuts for the commands that work in this version.
@@ -288,7 +333,23 @@ impl Ui {
         let ui = Rc::downgrade(self);
         self.group_view.selection().connect_changed(move |_| {
             if let Some(ui) = ui.upgrade() {
-                ui.fill_entries();
+                if ui.selected_group().is_some() {
+                    // Picking a group ends a search.
+                    *ui.results.borrow_mut() = None;
+                    ui.fill_entries();
+                }
+            }
+        });
+        let ui = Rc::downgrade(self);
+        self.quick.connect_activate(move |q| {
+            if let Some(ui) = ui.upgrade() {
+                ui.quick_find(q.text().as_str());
+            }
+        });
+        let ui = Rc::downgrade(self);
+        self.quick.connect_search_changed(move |q| {
+            if let Some(ui) = ui.upgrade() {
+                ui.quick_find(q.text().as_str());
             }
         });
         let ui = Rc::downgrade(self);
@@ -302,12 +363,24 @@ impl Ui {
     fn update_title(&self) {
         let title = match &*self.open.borrow() {
             Some(o) => format!("{} - {APP_NAME}", o.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-            None => APP_NAME.to_string(),
+            None => match &*self.locked.borrow() {
+                Some(p) => format!("{} [{}] - {APP_NAME}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), strings::plain("KPRes.Locked", "Заблокировано")),
+                None => APP_NAME.to_string(),
+            },
         };
         self.win.set_title(Some(&title));
-        if let Some(a) = self.win.lookup_action("m_menuFileClose").and_downcast::<gio::SimpleAction>() {
-            a.set_enabled(self.open.borrow().is_some());
+        let (open, locked) = (self.open.borrow().is_some(), self.locked.borrow().is_some());
+        let set = |name: &str, on: bool| {
+            if let Some(a) = self.win.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+                a.set_enabled(on);
+            }
+        };
+        set("m_menuFileClose", open);
+        set("m_menuFileLock", open || locked);
+        for name in ["m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
+            set(name, open);
         }
+        self.quick.set_sensitive(open);
     }
 
     fn choose_file(self: &Rc<Self>) {
@@ -365,6 +438,7 @@ impl Ui {
 
     fn show_db(self: &Rc<Self>, path: PathBuf, db: Database) {
         self.close_db();
+        *self.locked.borrow_mut() = None;
         let Some(root) = db.root_group() else {
             return self.error("В базе данных нет корневой группы.");
         };
@@ -384,6 +458,9 @@ impl Ui {
         self.entry_store.clear();
         self.details.set_text("");
         *self.open.borrow_mut() = None;
+        *self.results.borrow_mut() = None;
+        self.quick.set_text("");
+        self.clear_clipboard();
         self.selected.set_text("0 записей");
         self.update_title();
     }
@@ -393,12 +470,32 @@ impl Ui {
         Some(model.get::<u32>(&iter, G_ID as i32) as usize)
     }
 
+    /// (group, entry) pairs for the list: search results, or the entries of the selected group.
+    fn visible(&self) -> Vec<(usize, usize)> {
+        if let Some(r) = &*self.results.borrow() {
+            return r.clone();
+        }
+        match (&*self.open.borrow(), self.selected_group()) {
+            (Some(o), Some(gi)) => (0..o.groups[gi].entries.len()).map(|ei| (gi, ei)).collect(),
+            _ => vec![],
+        }
+    }
+
+    fn current_entry(&self) -> Option<(usize, usize)> {
+        let (rows, _) = self.entry_view.selection().selected_rows();
+        let [path] = rows.as_slice() else { return None };
+        let it = self.entry_store.iter(path)?;
+        Some((self.entry_store.get::<u32>(&it, 8) as usize, self.entry_store.get::<u32>(&it, 6) as usize))
+    }
+
     fn fill_entries(&self) {
         self.entry_store.clear();
+        let rows = self.visible();
         let open = self.open.borrow();
-        let (Some(o), Some(gi)) = (open.as_ref(), self.selected_group()) else { return };
+        let Some(o) = open.as_ref() else { return };
         let now = glib::real_time() / 1_000_000;
-        for (i, e) in o.groups[gi].entries.iter().enumerate() {
+        for &(gi, ei) in &rows {
+            let e = &o.groups[gi].entries[ei];
             let icon = entry_icon(&o.db, e);
             let expired = e.expires && e.expiry.is_some_and(|t| t < now);
             let notes = e.field("Notes").lines().next().unwrap_or("").to_string();
@@ -411,25 +508,22 @@ impl Ui {
                     (3, &"********"),
                     (4, &e.field("URL")),
                     (5, &notes),
-                    (6, &(i as u32)),
+                    (6, &(ei as u32)),
                     (7, &expired),
+                    (8, &(gi as u32)),
                 ],
             );
         }
-        self.selected.set_text(&count_text(0, o.groups[gi].entries.len()));
+        self.selected.set_text(&count_text(0, rows.len()));
         self.details.set_text("");
     }
 
     fn show_details(&self) {
-        let open = self.open.borrow();
-        let (Some(o), Some(gi)) = (open.as_ref(), self.selected_group()) else { return };
-        let (rows, _) = self.entry_view.selection().selected_rows();
-        self.selected.set_text(&count_text(rows.len(), o.groups[gi].entries.len()));
+        self.selected.set_text(&count_text(self.entry_view.selection().count_selected_rows() as usize, self.entry_store.iter_n_children(None) as usize));
         self.details.set_text("");
-        let [path] = rows.as_slice() else { return };
-        let Some(iter) = self.entry_store.iter(path) else { return };
-        let idx = self.entry_store.get::<u32>(&iter, 6) as usize;
-        let e = &o.groups[gi].entries[idx];
+        let open = self.open.borrow();
+        let (Some(o), Some((gi, ei))) = (open.as_ref(), self.current_entry()) else { return };
+        let e = &o.groups[gi].entries[ei];
 
         let mut lines: Vec<(String, String)> = vec![(strings::plain("KPRes.Group", "Группа"), o.groups[gi].name.clone())];
         for (key, fallback) in E_COLS.iter().take(4) {
@@ -456,6 +550,110 @@ impl Ui {
             self.details.insert(&mut end, &format!("{v}\n"));
         }
         let _ = &self.details_box;
+    }
+
+    fn entry_field(&self, key: &str) -> Option<String> {
+        let open = self.open.borrow();
+        let (gi, ei) = self.current_entry()?;
+        Some(open.as_ref()?.groups[gi].entries[ei].field(key).to_string())
+    }
+
+    /// Copy a field of the selected entry; the clipboard is cleared again after 12 seconds.
+    fn copy_field(self: &Rc<Self>, key: &str, secret: bool) {
+        let Some(value) = self.entry_field(key) else { return };
+        let clipboard = self.win.clipboard();
+        let text = gtk::glib::Value::from(&value);
+        let provider = if secret {
+            // Tell clipboard managers not to keep a copy of a password.
+            gtk::gdk::ContentProvider::new_union(&[gtk::gdk::ContentProvider::for_value(&text), gtk::gdk::ContentProvider::for_bytes("x-kde-passwordManagerHint", &glib::Bytes::from_static(b"secret"))])
+        } else {
+            gtk::gdk::ContentProvider::for_value(&text)
+        };
+        if clipboard.set_content(Some(&provider)).is_err() {
+            return;
+        }
+        let n = self.clip_gen.get() + 1;
+        self.clip_gen.set(n);
+        const CLEAR_AFTER: u32 = 12;
+        self.status.set_text(&format!("{} Буфер будет очищен через {CLEAR_AFTER} с.", strings::plain("KPRes.ClipboardDataCopied", "Данные скопированы в буфер обмена.")));
+        let ui = Rc::downgrade(self);
+        glib::timeout_add_seconds_local_once(CLEAR_AFTER, move || {
+            if let Some(ui) = ui.upgrade() {
+                if ui.clip_gen.get() == n {
+                    ui.clear_clipboard();
+                    ui.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
+                }
+            }
+        });
+    }
+
+    /// Empty the clipboard if it still holds something we put there.
+    fn clear_clipboard(&self) {
+        self.clip_gen.set(self.clip_gen.get() + 1);
+        let clipboard = self.win.clipboard();
+        if clipboard.is_local() {
+            let _ = clipboard.set_content(None::<&gtk::gdk::ContentProvider>);
+        }
+    }
+
+    fn open_url(&self) {
+        let Some(url) = self.entry_field("URL").filter(|u| !u.trim().is_empty()) else { return };
+        let url = url.trim();
+        let url = if url.contains("://") || url.starts_with("mailto:") { url.to_string() } else { format!("http://{url}") };
+        gtk::UriLauncher::new(&url).launch(Some(&self.win), gio::Cancellable::NONE, |_| {});
+    }
+
+    fn toggle_lock(self: &Rc<Self>) {
+        let locked = self.locked.borrow().clone();
+        if let Some(path) = locked {
+            self.ask_key(path, None);
+        } else if let Some(path) = self.open.borrow().as_ref().map(|o| o.path.clone()) {
+            // Forget the decrypted database, then ask for the key again.
+            self.close_db();
+            *self.locked.borrow_mut() = Some(path.clone());
+            self.status.set_text(&strings::plain("KPRes.Locked", "Заблокировано"));
+            self.update_title();
+            self.ask_key(path, None);
+        }
+    }
+
+    fn find(self: &Rc<Self>) {
+        let ui = self.clone();
+        let initial = self.last_query.borrow().clone();
+        find::show(self.win.upcast_ref(), &initial, move |q| {
+            ui.run_search(q);
+        });
+    }
+
+    fn quick_find(&self, text: &str) {
+        if text.trim().is_empty() {
+            // Back to the selected group.
+            *self.results.borrow_mut() = None;
+            if self.selected_group().is_none() {
+                if let Some(first) = self.group_store.iter_first() {
+                    self.group_view.selection().select_iter(&first);
+                }
+            } else {
+                self.fill_entries();
+            }
+            return;
+        }
+        self.run_search(kdbx::search::Query { text: text.to_string(), ..Default::default() });
+    }
+
+    fn run_search(&self, q: kdbx::search::Query) {
+        let Ok(matcher) = kdbx::search::Matcher::new(&q) else { return };
+        let now = glib::real_time() / 1_000_000;
+        let found: Vec<(usize, usize)> = match &*self.open.borrow() {
+            Some(o) => o.groups.iter().enumerate().flat_map(|(gi, g)| g.entries.iter().enumerate().filter(|(_, e)| matcher.matches(e, &g.name, now)).map(move |(ei, _)| (gi, ei))).collect(),
+            None => return,
+        };
+        let n = found.len();
+        *self.last_query.borrow_mut() = q;
+        self.group_view.selection().unselect_all();
+        *self.results.borrow_mut() = Some(found);
+        self.fill_entries();
+        self.status.set_text(&format!("Найдено записей: {n}"));
     }
 
     fn error(&self, text: &str) {
