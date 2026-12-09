@@ -1,0 +1,17 @@
+[package]
+name = "kdbx"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "KDBX 3.1 / 4.x reader and writer"
+
+[dependencies]
+aes = "0.9.4"
+argon2 = "0.6.0"
+base64 = "0.23.1"
+cbc = { version = "0.2.1", features = ["alloc"] }
+chacha20 = "0.10.2"
+flate2 = "1.1.11"
+hmac = "0.13.0"
+salsa20 = "0.11.0"
+sha2 = "0.11.3"

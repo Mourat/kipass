@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/kdbx"]
+
+# Crypto is far too slow unoptimised (Argon2, AES-KDF), so optimise dependencies even in debug builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.kdbx]
+opt-level = 2
