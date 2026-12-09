@@ -13,11 +13,13 @@ pub struct Settings {
     /// Open the last database again when KiPass starts.
     pub open_last: bool,
     pub last_file: Option<PathBuf>,
+    /// The desktop's token for the keyboard permission given to auto-type (not a password).
+    pub autotype_token: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None }
+        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, autotype_token: None }
     }
 }
 
@@ -40,6 +42,7 @@ impl Settings {
             lock_secs: int("LockAfterSeconds", d.lock_secs),
             open_last: kf.boolean(GROUP, "OpenLastFile").unwrap_or(d.open_last),
             last_file: kf.string(GROUP, "LastFile").ok().filter(|s| !s.is_empty()).map(|s| PathBuf::from(s.as_str())),
+            autotype_token: kf.string(GROUP, "AutoTypeToken").ok().filter(|s| !s.is_empty()).map(String::from),
         }
     }
 
@@ -49,6 +52,7 @@ impl Settings {
         kf.set_integer(GROUP, "LockAfterSeconds", self.lock_secs as i32);
         kf.set_boolean(GROUP, "OpenLastFile", self.open_last);
         kf.set_string(GROUP, "LastFile", &self.last_file.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+        kf.set_string(GROUP, "AutoTypeToken", self.autotype_token.as_deref().unwrap_or(""));
         let f = file();
         if let Some(dir) = f.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -102,6 +106,7 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
                 lock_secs: if lock_on.is_active() { lock.value() as u32 } else { 0 },
                 open_last: open_last.is_active(),
                 last_file: cur.last_file.clone(),
+                autotype_token: cur.autotype_token.clone(),
             });
             win.close();
         });

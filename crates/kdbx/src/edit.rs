@@ -102,6 +102,20 @@ fn apply_entry(el: &mut Element, e: &Entry, major: u16, now: i64) {
         }
     }
 
+    if el.child("AutoType").is_none() {
+        let mut at = Element::new("AutoType");
+        at.children.push(Element::leaf("Enabled", "True"));
+        at.children.push(Element::leaf("DataTransferObfuscation", "0"));
+        el.children.push(at);
+    }
+    let at = el.child_mut("AutoType").expect("AutoType exists");
+    set_child(at, "Enabled", if e.autotype_enabled { "True" } else { "False" });
+    if e.autotype_sequence.is_empty() {
+        at.children.retain(|c| c.name != "DefaultSequence");
+    } else {
+        set_child(at, "DefaultSequence", &e.autotype_sequence);
+    }
+
     if el.child("Times").is_none() {
         el.children.push(times_el(major, now));
     }
@@ -127,6 +141,13 @@ fn find_path(g: &Element, name: &str, uuid: &str) -> Option<Vec<usize>> {
         }
     }
     None
+}
+
+#[cfg(test)]
+pub(crate) fn find_group_mut<'a>(db: &'a mut Database, uuid: &str) -> &'a mut Element {
+    let root = db.xml.child_mut("Root").unwrap().child_mut("Group").unwrap();
+    let p = find_path(root, "Group", uuid).unwrap();
+    at_mut(root, &p)
 }
 
 pub(crate) fn find_entry<'a>(root: &'a Element, uuid: &str) -> Option<&'a Element> {
@@ -204,6 +225,7 @@ impl Database {
     pub fn new_entry(&self) -> Entry {
         Entry {
             fields: ["Title", "UserName", "Password", "URL", "Notes"].iter().map(|k| Field { key: k.to_string(), value: String::new(), protected: self.memory_protected(k) }).collect(),
+            autotype_enabled: true,
             ..Default::default()
         }
     }
@@ -227,10 +249,6 @@ impl Database {
         el.children.push(Element::leaf("UUID", &uuid));
         el.children.push(times_el(major, now));
         apply_entry(&mut el, e, major, now);
-        let mut at_ = Element::new("AutoType");
-        at_.children.push(Element::leaf("Enabled", "True"));
-        at_.children.push(Element::leaf("DataTransferObfuscation", "0"));
-        el.children.push(at_);
         let root = self.root_el_mut()?;
         let gp = if root.child_text("UUID") == group_uuid { Some(vec![]) } else { find_path(root, "Group", group_uuid) };
         let gp = gp.ok_or_else(|| Error::format("group not found"))?;
@@ -252,7 +270,7 @@ impl Database {
             v.sort_by(|a, b| a.key.cmp(&b.key));
             v
         };
-        if old.icon_id == e.icon_id && old.custom_icon == e.custom_icon && old.fg_color == e.fg_color && old.bg_color == e.bg_color && old.override_url == e.override_url && old.tags == e.tags && sorted(&old.fields) == sorted(&e.fields) && old.expires == e.expires && (!e.expires || old.expiry == e.expiry) {
+        if old.icon_id == e.icon_id && old.custom_icon == e.custom_icon && old.fg_color == e.fg_color && old.bg_color == e.bg_color && old.override_url == e.override_url && old.tags == e.tags && sorted(&old.fields) == sorted(&e.fields) && old.expires == e.expires && (!e.expires || old.expiry == e.expiry) && old.autotype_enabled == e.autotype_enabled && old.autotype_sequence == e.autotype_sequence {
             return Ok(false);
         }
         push_history(el, max_items);

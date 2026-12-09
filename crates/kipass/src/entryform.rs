@@ -17,6 +17,8 @@ pub struct Args {
     pub history: Vec<Entry>,
     /// The entry's attachments with their data.
     pub files: Vec<(String, Vec<u8>)>,
+    /// The auto-type sequence the entry gets from its group (or the default one).
+    pub inherited_sequence: String,
 }
 
 /// Attachments after editing: name and new data, or `None` for a file kept unchanged.
@@ -409,9 +411,44 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     info(8, &strings::plain("KPRes.Group", "Группа"), args.group_name.clone());
     notebook.append_page(&props, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabProperties", "Свойства")))));
 
-    // ---- Auto-Type tab (comes with the auto-type stage)
-    let at = gtk::Label::new(Some("Автонабор появится на следующем этапе разработки."));
-    at.set_sensitive(false);
+    // ---- Auto-Type tab
+    let at = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    for set in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
+        set(at.upcast_ref(), 12);
+    }
+    let at_on = gtk::CheckButton::with_mnemonic(&tr("m_cbAutoTypeEnabled", "Разрешить _автонабор для этой записи"));
+    at_on.set_active(orig.autotype_enabled);
+    let inherit = gtk::CheckButton::with_mnemonic(&tr("m_rbAutoTypeSeqInherit", "_Наследовать стандартную последовательность автонабора группы"));
+    let own = gtk::CheckButton::with_mnemonic(&tr("m_rbAutoTypeOverride", "Переопреде_лить стандартную последовательность автонабора:"));
+    own.set_group(Some(&inherit));
+    let seq = gtk::Entry::builder().text(&orig.autotype_sequence).placeholder_text(&args.inherited_sequence).margin_start(24).build();
+    if orig.autotype_sequence.is_empty() {
+        inherit.set_active(true);
+    } else {
+        own.set_active(true);
+    }
+    let inherited_label = gtk::Label::builder().label(&args.inherited_sequence).xalign(0.0).margin_start(24).selectable(true).build();
+    inherited_label.add_css_class("dim-label");
+    own.bind_property("active", &seq, "sensitive").sync_create().build();
+    let help = gtk::Label::builder()
+        .label("Команды: {USERNAME} {PASSWORD} {TITLE} {URL} {NOTES} {S:имя поля} {TIMEOTP} — значения полей; {TAB} {ENTER} {SPACE} {BS} {DEL} {UP} {DOWN} {LEFT} {RIGHT} {HOME} {END} {ESC} {F1}…{F16} — клавиши, {TAB 3} — три раза; {DELAY 500} — пауза 0,5 с; + Shift, ^ Ctrl, % Alt перед клавишей.")
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    help.add_css_class("dim-label");
+    let note = gtk::Label::builder()
+        .label("Как пользоваться: выберите запись в KiPass и нажмите Ctrl+V. KiPass свернётся и наберёт данные в окне, которое было открыто перед ним. В первый раз GNOME спросит разрешение на управление клавиатурой.")
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    let opts = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    for w in [inherit.upcast_ref::<gtk::Widget>(), inherited_label.upcast_ref(), own.upcast_ref(), seq.upcast_ref(), help.upcast_ref()] {
+        opts.append(w);
+    }
+    at_on.bind_property("active", &opts, "sensitive").sync_create().build();
+    at.append(&at_on);
+    at.append(&opts);
+    at.append(&note);
     notebook.append_page(&at, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabAutoType", "Автонабор")))));
 
     // ---- History tab
@@ -478,7 +515,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         cancel.connect_clicked(move |_| win.close());
     }
     {
-        let win = win.clone();
+        let (win, nb) = (win.clone(), notebook.clone());
         ok.connect_clicked(move |_| {
             if pass.text() != repeat.text() {
                 err.set_text("Пароль и его повтор не совпадают.");
@@ -514,6 +551,15 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
             e.fg_color = if fg_on.is_active() { hex(fg.rgba()) } else { String::new() };
             e.bg_color = if bg_on.is_active() { hex(bg.rgba()) } else { String::new() };
             e.override_url = ourl.text().to_string();
+            e.autotype_enabled = at_on.is_active();
+            e.autotype_sequence = if own.is_active() { seq.text().trim().to_string() } else { String::new() };
+            if !e.autotype_sequence.is_empty() {
+                if let Err(m) = kdbx::autotype::compile(&e.autotype_sequence, &e, 0) {
+                    nb.set_current_page(Some(0)); // the error line is on the first tab
+                    err.set_text(&format!("Последовательность автонабора: {m}"));
+                    return;
+                }
+            }
             on_ok(e, files.borrow().iter().map(|(n, d, changed)| (n.clone(), changed.then(|| d.clone()))).collect());
             win.close();
         });

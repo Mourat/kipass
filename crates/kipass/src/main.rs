@@ -4,6 +4,7 @@
 
 #[cfg(debug_assertions)]
 mod devtest;
+mod autotype;
 mod entryform;
 mod find;
 mod genwin;
@@ -116,9 +117,18 @@ fn main() -> glib::ExitCode {
                 let (ui, app) = (ui.clone(), app.clone());
                 let delay = devtest::env("KIPASS_DEV_DELAY").and_then(|d| d.parse().ok()).unwrap_or(4);
                 glib::timeout_add_local_once(std::time::Duration::from_secs(delay), move || {
-                    ui.entry_view.selection().select_path(&gtk::TreePath::from_indices(&[0]));
+                    if ui.entry_view.selection().count_selected_rows() == 0 {
+                        ui.entry_view.selection().select_path(&gtk::TreePath::from_indices(&[0]));
+                    }
                     glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
-                        devtest::shoot(&ui.win, &path);
+                        // A dialog opened by simulated keys is shot instead of the main window.
+                        let main: &gtk::Window = ui.win.upcast_ref();
+                        let tops = gtk::Window::list_toplevels();
+                        let dialog = tops.iter().filter_map(|w| w.clone().downcast::<gtk::Window>().ok()).find(|w| w != main && w.is_visible());
+                        match dialog {
+                            Some(d) => devtest::shoot(&d, &path),
+                            None => devtest::shoot(&ui.win, &path),
+                        }
                         app.quit();
                     });
                 });
@@ -167,6 +177,7 @@ struct Ui {
     settings: RefCell<settings::Settings>,
     /// Monotonic time (seconds) of the last key press, click or pointer move in the main window.
     last_input: Cell<i64>,
+    typer: RefCell<Option<Rc<autotype::Typer>>>,
 }
 
 // Group tree columns: icon, name, group index, expanded
@@ -304,11 +315,13 @@ impl Ui {
             show_passwords: Cell::new(false),
             settings: RefCell::new(settings::Settings::load()),
             last_input: Cell::new(glib::monotonic_time() / 1_000_000),
+            typer: RefCell::default(),
         });
         ui.build_toolbar();
         ui.add_actions(app);
         ui.connect_selection();
         ui.connect_context_menus();
+        ui.connect_list_shortcuts();
         ui.connect_drag_and_drop();
         ui.watch_idle();
         ui.update_title();
@@ -408,7 +421,7 @@ impl Ui {
         add("m_menuEntryCopyPassword", Box::new(|ui| ui.copy_field("Password", true))).set_enabled(false);
         add("m_menuEntryCopyUrl", Box::new(|ui| ui.copy_field("URL", false))).set_enabled(false);
         add("copy-otp", Box::new(|ui| ui.copy_otp())).set_enabled(false);
-        app.set_accels_for_action("win.copy-otp", &["<Control>t"]);
+        add("m_menuEntryPerformAutoType", Box::new(|ui| ui.perform_autotype())).set_enabled(false);
         add("m_menuEntryOpenUrl", Box::new(|ui| ui.open_url())).set_enabled(false);
         add("m_menuFindInDatabase", Box::new(|ui| ui.find())).set_enabled(false);
         add("m_menuToolsPwGenerator", Box::new(|ui| genwin::show(ui.win.upcast_ref(), None)));
@@ -432,12 +445,25 @@ impl Ui {
 
         // KeePass shortcuts for the commands that work in this version.
         for (cmd, accel) in menu_def::SHORTCUTS {
-            // Plain keys (Delete, Return) are handled on the lists themselves so that text fields keep working.
-            if self.win.lookup_action(cmd).is_some() && accel.contains('>') {
+            // Plain keys (Delete, Return) are handled on the lists themselves so that text fields keep working;
+            // so are the entry commands that share keys with copy and paste in text fields.
+            if self.win.lookup_action(cmd).is_some() && accel.contains('>') && list_accel(cmd).is_none() {
                 let accel = lowercase_key(accel);
                 app.set_accels_for_action(&format!("win.{cmd}"), &[accel.as_str()]);
             }
         }
+    }
+
+    /// Entry shortcuts that only work while the entry list has the focus (Ctrl+C there copies
+    /// the password, in the search box it copies text, as in KeePass).
+    fn connect_list_shortcuts(&self) {
+        let sc = gtk::ShortcutController::new();
+        for (cmd, accel) in LIST_ACCELS {
+            if let (Some(trigger), Some(_)) = (gtk::ShortcutTrigger::parse_string(accel), self.win.lookup_action(cmd)) {
+                sc.add_shortcut(gtk::Shortcut::new(Some(trigger), Some(gtk::NamedAction::new(&format!("win.{cmd}")))));
+            }
+        }
+        self.entry_view.add_controller(sc);
     }
 
     fn connect_selection(self: &Rc<Self>) {
@@ -529,7 +555,7 @@ impl Ui {
         for name in ["m_menuFileSaveAsLocal", "m_menuFileChangeMasterKey", "m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup", "m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
             set(name, open);
         }
-        for name in ["copy-otp", "m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
+        for name in ["copy-otp", "m_menuEntryPerformAutoType", "m_menuEntryCopyUserName", "m_menuEntryCopyPassword", "m_menuEntryCopyUrl", "m_menuEntryOpenUrl", "m_menuFindInDatabase"] {
             set(name, open);
         }
         self.quick.set_sensitive(open);
@@ -730,7 +756,7 @@ impl Ui {
             (o.db.new_entry(), o.groups.iter().find(|g| g.uuid == group).map(|g| g.name.clone()).unwrap_or_default())
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Добавить запись"), entry, group_name, custom_icon: None, history: vec![], files: vec![] }, move |e, files| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Добавить запись"), entry, group_name, custom_icon: None, history: vec![], files: vec![], inherited_sequence: kdbx::autotype::DEFAULT_SEQUENCE.into() }, move |e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
                 let uuid = db.add_entry(&g, &e, now)?;
@@ -744,17 +770,21 @@ impl Ui {
 
     fn edit_entry(self: &Rc<Self>) {
         let Some((gi, ei)) = self.current_entry() else { return };
-        let (entry, group_name, group, custom_icon, history, files) = {
+        let (entry, group_name, group, custom_icon, history, files, inherited_sequence) = {
             let open = self.open.borrow();
             let Some(o) = open.as_ref() else { return };
             let e = o.groups[gi].entries[ei].clone();
             let ci = e.custom_icon.as_deref().and_then(|u| o.db.custom_icon_png(u)).and_then(icons::from_png);
             let h = o.db.entry_history(&e.uuid);
+            let mut probe = e.clone();
+            probe.autotype_enabled = true;
+            probe.autotype_sequence.clear();
+            let inherited = o.db.autotype_sequence(&probe).unwrap_or_else(|_| kdbx::autotype::DEFAULT_SEQUENCE.into());
             let files = e.attachments.iter().map(|n| (n.clone(), o.db.attachment(&e.uuid, n).unwrap_or_default())).collect();
-            (e, o.groups[gi].name.clone(), o.groups[gi].uuid.clone(), ci, h, files)
+            (e, o.groups[gi].name.clone(), o.groups[gi].uuid.clone(), ci, h, files, inherited)
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", "Правка записи"), entry, group_name, custom_icon, history, files }, move |e, files| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", "Правка записи"), entry, group_name, custom_icon, history, files, inherited_sequence }, move |e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
                 let changed = db.update_entry(&e, now)?;
@@ -1026,15 +1056,16 @@ impl Ui {
 
     /// Right-click menus of the entry list and the group tree, as in KeePass.
     fn connect_context_menus(self: &Rc<Self>) {
-        let item = |m: &gio::Menu, name: &str| m.append(Some(&menu_text(name, true)), Some(&format!("win.{name}")));
+        let item = |m: &gio::Menu, name: &str| m.append_item(&menu_item(&menu_text(name, true), name));
         let entry_menu = gio::Menu::new();
         let s1 = gio::Menu::new();
         item(&s1, "m_menuEntryCopyUserName");
         item(&s1, "m_menuEntryCopyPassword");
         // The menu bar shows these two inside a "URL" submenu; here they need the word in the label.
-        s1.append(Some("Копировать одноразовый пароль"), Some("win.copy-otp"));
-        s1.append(Some("Открыть _URL"), Some("win.m_menuEntryOpenUrl"));
-        s1.append(Some("Копировать URL"), Some("win.m_menuEntryCopyUrl"));
+        s1.append_item(&menu_item("Копировать одноразовый пароль", "copy-otp"));
+        s1.append_item(&menu_item("Открыть _URL", "m_menuEntryOpenUrl"));
+        s1.append_item(&menu_item("Копировать URL", "m_menuEntryCopyUrl"));
+        s1.append_item(&menu_item(&menu_text("m_menuEntryPerformAutoType", true), "m_menuEntryPerformAutoType"));
         s1.append(Some("Показать или скрыть пароли"), Some("win.toggle-passwords"));
         let s2 = gio::Menu::new();
         for n in ["m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup"] {
@@ -1140,6 +1171,60 @@ impl Ui {
         let open = self.open.borrow();
         let (gi, ei) = self.current_entry()?;
         Some(open.as_ref()?.groups[gi].entries[ei].field(key).to_string())
+    }
+
+    /// Type the selected entry into the window that was active before KiPass (KeePass Ctrl+V).
+    fn perform_autotype(self: &Rc<Self>) {
+        let Some((gi, ei)) = self.current_entry() else { return };
+        let now = glib::real_time() / 1_000_000;
+        let actions = {
+            let open = self.open.borrow();
+            let Some(o) = open.as_ref() else { return };
+            let e = &o.groups[gi].entries[ei];
+            o.db.autotype_sequence(e).and_then(|seq| kdbx::autotype::compile(&seq, e, now))
+        };
+        let actions = match actions {
+            Ok(a) => a,
+            Err(m) => return autotype::report(self.win.upcast_ref(), &m),
+        };
+        let bad = autotype::untypeable(&WidgetExt::display(&self.win), &actions);
+        if !bad.is_empty() {
+            let list: String = bad.iter().map(|c| format!("«{c}» ")).collect();
+            return autotype::report(
+                self.win.upcast_ref(),
+                &format!("В текущей раскладке клавиатуры нет символов: {list}\nGNOME может нажимать только клавиши активной раскладки. Переключите раскладку (например, на английскую) и повторите."),
+            );
+        }
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let win: gtk::Window = ui.win.clone().upcast();
+            let typer = match ui.typer.borrow().clone() {
+                Some(t) => Ok(t),
+                None => autotype::Typer::connect().await,
+            };
+            let typer = match typer {
+                Ok(t) => t,
+                Err(e) => return autotype::report(&win, &format!("Нет связи с системным порталом: {e}")),
+            };
+            *ui.typer.borrow_mut() = Some(typer.clone());
+            let token = ui.settings.borrow().autotype_token.clone();
+            match typer.ensure_session(token).await {
+                Ok(Some(t)) => {
+                    let mut st = ui.settings.borrow_mut();
+                    st.autotype_token = Some(t);
+                    st.save();
+                }
+                Ok(None) => {}
+                Err(e) => return autotype::report(&win, &e),
+            }
+            // Give the focus back to the previous window, then type there.
+            win.minimize();
+            glib::timeout_future(std::time::Duration::from_millis(500)).await;
+            if let Err(e) = typer.type_actions(&actions).await {
+                typer.reset();
+                autotype::report(&win, &format!("Набор прерван: {e}"));
+            }
+        });
     }
 
     /// Copy the current one-time password of the selected entry.
@@ -1412,6 +1497,29 @@ fn menu_text(name: &str, mnemonic: bool) -> String {
     }
 }
 
+/// Shortcuts of the entry list (see `connect_list_shortcuts`).
+const LIST_ACCELS: [(&str, &str); 6] = [
+    ("m_menuEntryCopyUserName", "<Control>b"),
+    ("m_menuEntryCopyPassword", "<Control>c"),
+    ("m_menuEntryOpenUrl", "<Control>u"),
+    ("m_menuEntryCopyUrl", "<Control><Shift>u"),
+    ("m_menuEntryPerformAutoType", "<Control>v"),
+    ("copy-otp", "<Control>t"),
+];
+
+fn list_accel(cmd: &str) -> Option<&'static str> {
+    LIST_ACCELS.iter().find(|(c, _)| *c == cmd).map(|(_, a)| *a)
+}
+
+/// A menu item for window action `cmd`; list shortcuts are shown next to it.
+fn menu_item(label: &str, cmd: &str) -> gio::MenuItem {
+    let item = gio::MenuItem::new(Some(label), Some(&format!("win.{cmd}")));
+    if let Some(a) = list_accel(cmd) {
+        item.set_attribute_value("accel", Some(&a.to_variant()));
+    }
+    item
+}
+
 fn build_menu(items: &[Item]) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut section = gio::Menu::new();
@@ -1423,7 +1531,7 @@ fn build_menu(items: &[Item]) -> gio::Menu {
                     section = gio::Menu::new();
                 }
             }
-            Item::Cmd(name) => section.append(Some(&menu_text(name, true)), Some(&format!("win.{name}"))),
+            Item::Cmd(name) => section.append_item(&menu_item(&menu_text(name, true), name)),
             Item::Sub(name, children) => {
                 // Top-level menus go directly into the bar; nested ones become submenus.
                 section.append_submenu(Some(&menu_text(name, true)), &build_menu(children));

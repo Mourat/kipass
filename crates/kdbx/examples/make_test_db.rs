@@ -34,6 +34,10 @@ fn main() {
         let mut first = db.root_group().unwrap().entries.remove(0);
         first.fields.push(kdbx::Field { key: "TimeOtp-Secret-Base32".into(), value: "JBSWY3DPEHPK3PXP".into(), protected: true });
         db.update_entry(&first, 1_800_000_003).unwrap();
+        let mut cyr = db.new_entry();
+        cyr.fields[0].value = "Кириллица".into();
+        cyr.fields[1].value = "иван".into();
+        db.add_entry(&root, &cyr, 1_800_000_003).unwrap();
         db.set_attachments(&first.uuid, &[("readme.txt".into(), Some(b"test attachment".to_vec()))], true, 1_800_000_004).unwrap();
         kdbx::write_file_safely(&std::path::Path::new(&dir).join(format!("ours{major}.kdbx")), &db.to_bytes(&key).unwrap()).unwrap();
     }

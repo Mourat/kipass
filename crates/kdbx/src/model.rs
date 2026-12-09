@@ -28,6 +28,9 @@ pub struct Entry {
     pub accessed: Option<i64>,
     pub expires: bool,
     pub expiry: Option<i64>,
+    pub autotype_enabled: bool,
+    /// The entry's own auto-type sequence; empty = inherit from the group.
+    pub autotype_sequence: String,
 }
 
 impl Entry {
@@ -112,6 +115,8 @@ pub(crate) fn entry_from(e: &Element) -> Entry {
         accessed: t("LastAccessTime"),
         expires: times.is_some_and(|t| t.child_text("Expires") == "True"),
         expiry: t("ExpiryTime"),
+        autotype_enabled: e.child("AutoType").is_none_or(|a| a.child_text("Enabled") != "False"),
+        autotype_sequence: e.child("AutoType").map_or(String::new(), |a| a.child_text("DefaultSequence").to_string()),
     }
 }
 
