@@ -5,8 +5,10 @@
 //! read-only views of the groups and entries for the user interface.
 
 mod crypto;
+pub mod generator;
 mod format;
 mod model;
+pub mod search;
 pub mod xml;
 
 pub use crypto::CompositeKey;
