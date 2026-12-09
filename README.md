@@ -16,8 +16,11 @@ Work in progress, stage 1: reading and writing `.kdbx` files, and the main windo
 | 2 | Entry and group editor, password generator, search, clipboard auto-clear, lock, save | done, see limits below |
 | 3 | Auto-type (Wayland needs its own solution) | planned |
 
-Not done yet: right-click menus, drag and drop, several databases at once, changing the master key,
-creating a new database, attachments, TOTP, automatic lock after idle time, password reveal in the list.
+Also done: right-click menus, Ctrl+H to show passwords, drag and drop of entries and groups,
+new databases and key files, changing the master key, attachments, one-time passwords (TOTP, Ctrl+T),
+lock after idle time, reopening the last database, an Options window (Tools > Options).
+
+Not done yet: several databases at once, auto-type (stage 3).
 
 ## Build and run (Ubuntu / Debian)
 
