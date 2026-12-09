@@ -62,6 +62,17 @@ fn main() -> glib::ExitCode {
                     if devtest::env("KIPASS_DEV_ACTION").is_some() {
                         ui.entry_view.selection().select_path(&gtk::TreePath::from_indices(&[0]));
                     }
+                    if let Some(shot) = devtest::env("KIPASS_DEV_CONTEXT") {
+                        if let Some(pop) = ui.entry_view.parent().and_then(|h| h.last_child()).and_downcast::<gtk::PopoverMenu>() {
+                            pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(80, 60, 1, 1)));
+                            pop.popup();
+                            let app = app.clone();
+                            glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+                                devtest::shoot(&pop, &shot);
+                                app.quit();
+                            });
+                        }
+                    }
                     if let Some(a) = devtest::env("KIPASS_DEV_ACTION") {
                         gtk::prelude::ActionGroupExt::activate_action(&ui.win, &a, None);
                     }
@@ -127,6 +138,8 @@ struct Ui {
     clip_gen: Cell<u32>,
     /// Set once the user has decided about unsaved changes, so closing the window goes through.
     force_close: Cell<bool>,
+    /// Show passwords in the list and the details instead of asterisks (Ctrl+H, as in KeePass).
+    show_passwords: Cell<bool>,
 }
 
 // Group tree columns: icon, name, group index, expanded
@@ -261,10 +274,12 @@ impl Ui {
             last_query: RefCell::new(kdbx::search::Query::default()),
             clip_gen: Cell::new(0),
             force_close: Cell::new(false),
+            show_passwords: Cell::new(false),
         });
         ui.build_toolbar();
         ui.add_actions(app);
         ui.connect_selection();
+        ui.connect_context_menus();
         ui.update_title();
         ui
     }
@@ -359,6 +374,15 @@ impl Ui {
         add("m_menuFindInDatabase", Box::new(|ui| ui.find())).set_enabled(false);
         add("m_menuToolsPwGenerator", Box::new(|ui| genwin::show(ui.win.upcast_ref(), None)));
         add("m_menuHelpAbout", Box::new(|ui| ui.about()));
+        add("toggle-passwords", Box::new(|ui| {
+            ui.show_passwords.set(!ui.show_passwords.get());
+            let keep = ui.current_entry();
+            ui.fill_entries();
+            if let Some(it) = keep.and_then(|k| ui.row_of(k)) {
+                ui.entry_view.selection().select_iter(&it);
+            }
+        }));
+        app.set_accels_for_action("win.toggle-passwords", &["<Control>h"]);
 
         // KeePass shortcuts for the commands that work in this version.
         for (cmd, accel) in menu_def::SHORTCUTS {
@@ -815,6 +839,66 @@ impl Ui {
         Some((self.entry_store.get::<u32>(&it, 8) as usize, self.entry_store.get::<u32>(&it, 6) as usize))
     }
 
+    /// List row that shows entry (group, entry).
+    fn row_of(&self, (gi, ei): (usize, usize)) -> Option<gtk::TreeIter> {
+        let mut it = self.entry_store.iter_first()?;
+        loop {
+            if self.entry_store.get::<u32>(&it, 8) as usize == gi && self.entry_store.get::<u32>(&it, 6) as usize == ei {
+                return Some(it);
+            }
+            if !self.entry_store.iter_next(&mut it) {
+                return None;
+            }
+        }
+    }
+
+    /// Right-click menus of the entry list and the group tree, as in KeePass.
+    fn connect_context_menus(self: &Rc<Self>) {
+        let item = |m: &gio::Menu, name: &str| m.append(Some(&menu_text(name, true)), Some(&format!("win.{name}")));
+        let entry_menu = gio::Menu::new();
+        let s1 = gio::Menu::new();
+        item(&s1, "m_menuEntryCopyUserName");
+        item(&s1, "m_menuEntryCopyPassword");
+        // The menu bar shows these two inside a "URL" submenu; here they need the word in the label.
+        s1.append(Some("Открыть _URL"), Some("win.m_menuEntryOpenUrl"));
+        s1.append(Some("Копировать URL"), Some("win.m_menuEntryCopyUrl"));
+        s1.append(Some("Показать или скрыть пароли"), Some("win.toggle-passwords"));
+        let s2 = gio::Menu::new();
+        for n in ["m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete"] {
+            item(&s2, n);
+        }
+        entry_menu.append_section(None, &s1);
+        entry_menu.append_section(None, &s2);
+        let group_menu = gio::Menu::new();
+        for n in ["m_menuGroupAdd", "m_menuGroupEdit", "m_menuGroupDelete"] {
+            item(&group_menu, n);
+        }
+        for (view, model) in [(self.entry_view.clone(), entry_menu), (self.group_view.clone(), group_menu)] {
+            let pop = gtk::PopoverMenu::from_model(Some(&model));
+            // A TreeView keeps its own child list, so the menu hangs on the scrolled window around it.
+            let host = view.parent().expect("list sits in a scrolled window");
+            pop.set_parent(&host);
+            pop.set_has_arrow(false);
+            pop.set_halign(gtk::Align::Start);
+            let click = gtk::GestureClick::builder().button(3).build();
+            let v = view.clone();
+            click.connect_pressed(move |_, _, x, y| {
+                // Select the row under the pointer first, like KeePass does.
+                let (bx, by) = v.convert_widget_to_bin_window_coords(x as i32, y as i32);
+                if let Some((Some(path), ..)) = v.path_at_pos(bx, by) {
+                    if !v.selection().path_is_selected(&path) {
+                        v.selection().unselect_all();
+                        v.selection().select_path(&path);
+                    }
+                }
+                let p = v.compute_point(&host, &gtk::graphene::Point::new(x as f32, y as f32)).unwrap_or_else(|| gtk::graphene::Point::new(x as f32, y as f32));
+                pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(p.x() as i32, p.y() as i32, 1, 1)));
+                pop.popup();
+            });
+            view.add_controller(click);
+        }
+    }
+
     fn fill_entries(&self) {
         self.entry_store.clear();
         let rows = self.visible();
@@ -832,7 +916,7 @@ impl Ui {
                     (0, &icon),
                     (1, &e.field("Title")),
                     (2, &e.field("UserName")),
-                    (3, &"********"),
+                    (3, &if self.show_passwords.get() { e.field("Password").to_string() } else { "********".into() }),
                     (4, &e.field("URL")),
                     (5, &notes),
                     (6, &(ei as u32)),
@@ -854,11 +938,11 @@ impl Ui {
 
         let mut lines: Vec<(String, String)> = vec![(strings::plain("KPRes.Group", "Группа"), o.groups[gi].name.clone())];
         for (key, fallback) in E_COLS.iter().take(4) {
-            let v = if *key == "Password" { "********".to_string() } else { e.field(key).to_string() };
+            let v = if *key == "Password" && !self.show_passwords.get() { "********".to_string() } else { e.field(key).to_string() };
             lines.push((strings::plain(&format!("KPRes.{key}"), fallback), v));
         }
         for f in e.fields.iter().filter(|f| !["Title", "UserName", "Password", "URL", "Notes"].contains(&f.key.as_str())) {
-            lines.push((f.key.clone(), if f.protected { "********".into() } else { f.value.clone() }));
+            lines.push((f.key.clone(), if f.protected && !self.show_passwords.get() { "********".into() } else { f.value.clone() }));
         }
         if !e.tags.is_empty() {
             lines.push((strings::plain("KPRes.Tags", "Теги"), e.tags.join(", ")));
