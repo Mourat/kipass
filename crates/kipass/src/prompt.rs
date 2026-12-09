@@ -157,7 +157,11 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
         }
         if let Some(p) = crate::devtest::env("KIPASS_DEV_PASSWORD") {
             let ok = ok.clone();
-            glib::timeout_add_local_once(std::time::Duration::from_millis(1000), move || {
+            // Later prompts (after a lock) may wait longer, to test what happens meanwhile.
+            static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let later = SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0;
+            let wait = crate::devtest::env("KIPASS_DEV_PROMPT_WAIT").filter(|_| later).and_then(|w| w.parse().ok()).unwrap_or(1000);
+            glib::timeout_add_local_once(std::time::Duration::from_millis(wait), move || {
                 pw.set_text(&p);
                 ok.emit_clicked();
             });

@@ -152,6 +152,16 @@ pub fn untypeable(display: &gdk::Display, actions: &[Action]) -> Vec<char> {
     bad
 }
 
+/// Title of the focused window, from the KiPass GNOME Shell extension (installed by
+/// install-kipass.sh). Wayland gives programs no other way to learn it. `None` without the extension.
+pub fn focused_window_title() -> Option<String> {
+    let conn = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok()?;
+    let r = conn
+        .call_sync(Some("org.gnome.Shell"), "/org/kipass/WindowInfo", "org.kipass.WindowInfo", "FocusedTitle", None, Some(glib::VariantTy::new("(s)").ok()?), gio::DBusCallFlags::NONE, 1000, gio::Cancellable::NONE)
+        .ok()?;
+    r.get::<(String,)>().map(|t| t.0).filter(|t| !t.trim().is_empty())
+}
+
 /// Show the window again after typing failed, with the reason.
 pub fn report(win: &gtk::Window, text: &str) {
     win.present();

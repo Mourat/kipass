@@ -4,6 +4,7 @@
 
 #[cfg(debug_assertions)]
 mod devtest;
+mod autopick;
 mod autotype;
 mod entryform;
 mod find;
@@ -29,6 +30,36 @@ const APP_NAME: &str = "KiPass";
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder().application_id("org.kipass.KiPass").flags(gio::ApplicationFlags::HANDLES_OPEN).build();
     let ui: Rc<RefCell<Option<Rc<Ui>>>> = Rc::default();
+    // Global auto-type: a GNOME keyboard shortcut runs `kipass --auto-type`. That process reads the
+    // active window's title and hands it to the running KiPass, or starts KiPass with it.
+    app.add_main_option("auto-type", glib::Char::from(b'a'), glib::OptionFlags::NONE, glib::OptionArg::None, "Auto-type into the active window", None);
+    let started_for: Rc<RefCell<Option<Option<String>>>> = Rc::default();
+    {
+        let started_for = started_for.clone();
+        app.connect_handle_local_options(move |app, opts| {
+            if !opts.contains("auto-type") {
+                return std::ops::ControlFlow::Continue(());
+            }
+            let title = autotype::focused_window_title();
+            if app.register(gio::Cancellable::NONE).is_ok() && app.is_remote() {
+                app.activate_action("auto-type", Some(&title.unwrap_or_default().to_variant()));
+                return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+            }
+            *started_for.borrow_mut() = Some(title);
+            std::ops::ControlFlow::Continue(())
+        });
+    }
+    {
+        let at = gio::SimpleAction::new("auto-type", Some(glib::VariantTy::STRING));
+        let ui = ui.clone();
+        at.connect_activate(move |_, p| {
+            let title = p.and_then(|p| p.get::<String>()).filter(|t| !t.is_empty());
+            if let Some(ui) = ui.borrow().as_ref() {
+                ui.global_autotype(title);
+            }
+        });
+        app.add_action(&at);
+    }
     {
         let ui = ui.clone();
         app.connect_activate(move |app| {
@@ -38,6 +69,9 @@ fn main() -> glib::ExitCode {
             let new = Ui::new(app);
             *ui.borrow_mut() = Some(new.clone());
             new.win.present();
+            if let Some(title) = started_for.borrow_mut().take() {
+                return new.global_autotype(title);
+            }
             let st = new.settings.borrow().clone();
             if let (true, Some(p)) = (st.open_last, st.last_file.filter(|p| p.exists())) {
                 new.open_file(p);
@@ -178,6 +212,8 @@ struct Ui {
     /// Monotonic time (seconds) of the last key press, click or pointer move in the main window.
     last_input: Cell<i64>,
     typer: RefCell<Option<Rc<autotype::Typer>>>,
+    /// A hotkey auto-type waiting for the database to be unlocked: the window title, if known.
+    pending_autotype: RefCell<Option<Option<String>>>,
 }
 
 // Group tree columns: icon, name, group index, expanded
@@ -316,6 +352,7 @@ impl Ui {
             settings: RefCell::new(settings::Settings::load()),
             last_input: Cell::new(glib::monotonic_time() / 1_000_000),
             typer: RefCell::default(),
+            pending_autotype: RefCell::default(),
         });
         ui.build_toolbar();
         ui.add_actions(app);
@@ -682,6 +719,12 @@ impl Ui {
         *self.open.borrow_mut() = Some(OpenDb { path, db, key, groups: Vec::new(), dirty: false, disk });
         self.refresh(None, None);
         self.update_title();
+        if let Some(title) = self.pending_autotype.borrow_mut().take() {
+            // Unlocked for a hotkey auto-type: step aside so the target window gets the focus back.
+            self.win.minimize();
+            let ui = self.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || ui.global_autotype(title));
+        }
     }
 
     /// Rebuild the group tree from the database and select a group (and entry) again.
@@ -1176,14 +1219,64 @@ impl Ui {
     /// Type the selected entry into the window that was active before KiPass (KeePass Ctrl+V).
     fn perform_autotype(self: &Rc<Self>) {
         let Some((gi, ei)) = self.current_entry() else { return };
-        let now = glib::real_time() / 1_000_000;
-        let actions = {
-            let open = self.open.borrow();
-            let Some(o) = open.as_ref() else { return };
-            let e = &o.groups[gi].entries[ei];
-            o.db.autotype_sequence(e).and_then(|seq| kdbx::autotype::compile(&seq, e, now))
+        let entry = match self.open.borrow().as_ref() {
+            Some(o) => o.groups[gi].entries[ei].clone(),
+            None => return,
         };
-        let actions = match actions {
+        let seq = self.open.borrow().as_ref().map(|o| o.db.autotype_sequence(&entry));
+        match seq {
+            Some(Ok(seq)) => self.type_entry(&entry, &seq, true),
+            Some(Err(m)) => autotype::report(self.win.upcast_ref(), &m),
+            None => {}
+        }
+    }
+
+    /// The global hotkey: type the entry that fits the active window. While the database is
+    /// locked or closed, ask for the master key first and type afterwards.
+    fn global_autotype(self: &Rc<Self>, title: Option<String>) {
+        if self.open.borrow().is_none() {
+            *self.pending_autotype.borrow_mut() = Some(title);
+            self.win.present();
+            let main: &gtk::Window = self.win.upcast_ref();
+            let prompt = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w != main && w.is_visible());
+            if let Some(p) = prompt {
+                return p.present(); // the master key window is already open
+            }
+            let locked = self.locked.borrow().clone();
+            let last = self.settings.borrow().last_file.clone().filter(|p| p.exists());
+            match locked.or(last) {
+                Some(path) => self.ask_key(path, None),
+                None => self.status.set_text("Откройте базу данных: после этого автонабор выполнится."),
+            }
+            return;
+        }
+        let (matches, all) = {
+            let open = self.open.borrow();
+            let db = &open.as_ref().expect("checked above").db;
+            let m = db.autotype_matches(title.as_deref());
+            let all = if title.is_some() && m.len() != 1 { db.autotype_matches(None) } else { vec![] };
+            (m, all)
+        };
+        if title.is_some() && matches.len() == 1 {
+            return self.type_entry(&matches[0].0, &matches[0].1, false);
+        }
+        // Several or no matches, or the window title is unknown: let the user choose.
+        let items = if matches.len() > 1 { matches } else if title.is_some() { all } else { matches };
+        let entries: Vec<_> = items.iter().map(|(e, _)| e.clone()).collect();
+        let ui = self.clone();
+        autopick::show(title.as_deref(), &entries, move |i| {
+            let ui = ui.clone();
+            let (e, seq) = items[i].clone();
+            // Let GNOME give the focus back to the target window first.
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || ui.type_entry(&e, &seq, false));
+        });
+    }
+
+    /// Type `entry` with `seq` into the focused window. With `minimize`, KiPass first gets
+    /// out of the way (Ctrl+V in KiPass); otherwise the target window already has the focus.
+    fn type_entry(self: &Rc<Self>, entry: &kdbx::Entry, seq: &str, minimize: bool) {
+        let now = glib::real_time() / 1_000_000;
+        let actions = match kdbx::autotype::compile(seq, entry, now) {
             Ok(a) => a,
             Err(m) => return autotype::report(self.win.upcast_ref(), &m),
         };
@@ -1217,9 +1310,12 @@ impl Ui {
                 Ok(None) => {}
                 Err(e) => return autotype::report(&win, &e),
             }
-            // Give the focus back to the previous window, then type there.
-            win.minimize();
-            glib::timeout_future(std::time::Duration::from_millis(500)).await;
+            if minimize {
+                // Give the focus back to the previous window, then type there.
+                win.minimize();
+            }
+            // Also time to let go of the hotkey: held Ctrl or Alt would turn letters into shortcuts.
+            glib::timeout_future(std::time::Duration::from_millis(if minimize { 500 } else { 700 })).await;
             if let Err(e) = typer.type_actions(&actions).await {
                 typer.reset();
                 autotype::report(&win, &format!("Набор прерван: {e}"));

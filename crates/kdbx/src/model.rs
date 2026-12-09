@@ -31,6 +31,8 @@ pub struct Entry {
     pub autotype_enabled: bool,
     /// The entry's own auto-type sequence; empty = inherit from the group.
     pub autotype_sequence: String,
+    /// KeePass window associations: (window title pattern, sequence or empty).
+    pub autotype_windows: Vec<(String, String)>,
 }
 
 impl Entry {
@@ -117,6 +119,7 @@ pub(crate) fn entry_from(e: &Element) -> Entry {
         expiry: t("ExpiryTime"),
         autotype_enabled: e.child("AutoType").is_none_or(|a| a.child_text("Enabled") != "False"),
         autotype_sequence: e.child("AutoType").map_or(String::new(), |a| a.child_text("DefaultSequence").to_string()),
+        autotype_windows: e.child("AutoType").map_or(vec![], |a| a.children_named("Association").map(|x| (x.child_text("Window").to_string(), x.child_text("KeystrokeSequence").to_string())).collect()),
     }
 }
 

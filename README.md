@@ -14,7 +14,7 @@ Work in progress, stage 1: reading and writing `.kdbx` files, and the main windo
 |-------|------|-------|
 | 1 | `.kdbx` read/write, main window, master key prompt | done |
 | 2 | Entry and group editor, password generator, search, clipboard auto-clear, lock, save | done, see limits below |
-| 3 | Auto-type of the selected entry (Ctrl+V) through the desktop portal | done; global hotkey not planned |
+| 3 | Auto-type through the desktop portal: selected entry (Ctrl+V) and global hotkey (Ctrl+Alt+A) | done |
 
 Also done: right-click menus, Ctrl+H to show passwords, drag and drop of entries and groups,
 new databases and key files, changing the master key, attachments, one-time passwords (TOTP, Ctrl+T),
@@ -23,6 +23,13 @@ lock after idle time, reopening the last database, an Options window (Tools > Op
 Auto-type: select an entry and press Ctrl+V. KiPass minimizes itself and types into the window
 that was active before. On GNOME (Wayland) the desktop asks once for permission to control the
 keyboard. Only characters of the active keyboard layout can be typed.
+
+Global auto-type: press Ctrl+Alt+A in any window. KiPass finds the entry whose title is part of the
+window title (or a KeePass window association matches). With one match it types at once; otherwise
+it shows a list to choose from. If the database is locked, KiPass asks for the master key first and
+types afterwards; if KiPass is not running, the hotkey starts it. The installer sets up the hotkey
+and a small GNOME Shell extension that tells KiPass the active window title (log out and in once
+after installing). Without the extension KiPass always shows the list.
 
 Not done yet: several databases at once.
 
