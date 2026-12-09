@@ -26,6 +26,12 @@ keyboard. Only characters of the active keyboard layout can be typed.
 
 Not done yet: several databases at once.
 
+## Install a ready build
+
+Download `kipass-linux-x86_64` and `install-kipass.sh` into one folder, open a terminal there and run
+`sh install-kipass.sh`. KiPass then appears in the applications menu. `sh install-kipass.sh --remove`
+removes it again (databases and settings stay).
+
 ## Build and run (Ubuntu / Debian)
 
 ```bash
