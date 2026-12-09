@@ -10,7 +10,8 @@ the same `.kdbx` files (KDBX 3.1 and 4.x). You can use one database with KeePass
 with KiPass on Linux.
 
 It is a native Linux program written in Rust with GTK4. It does not need Mono or .NET.
-It works on Wayland. The interface language is Russian (texts from the KeePass 2 Russian translation).
+It works on Wayland. The interface is in English, Russian or French: KiPass follows the system
+language and uses English for all other languages.
 
 Download: [Releases](https://github.com/Mourat/kipass/releases).
 
@@ -69,7 +70,7 @@ and/or key file in the same way KeePass does.
 
 ## Crates
 
-- `crates/kipass` - the GTK4 application. Menu structure, icons and Russian texts come from KeePass 2.60 and its Russian translation.
+- `crates/kipass` - the GTK4 application. Menu structure, icons and texts come from KeePass 2 and its official Russian and French translations.
 - `crates/kdbx` - KDBX 3.1 / 4.x reader and writer (AES-256, ChaCha20, Argon2d/Argon2id, AES-KDF,
   HMAC blocks, protected fields). Unknown XML elements survive a load/save cycle unchanged.
 
