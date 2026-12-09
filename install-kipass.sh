@@ -127,11 +127,11 @@ export default class KiPassWindowInfo extends Extension {
 }
 EOF
     gs_list add org.gnome.shell enabled-extensions "$EXT_UUID"
+    NEED_RELOGIN=1
 
     echo
     echo "Глобальный автонабор: в любом окне нажмите Ctrl+Alt+A — KiPass введёт подходящую запись."
     echo "Клавишу можно сменить: Настройки → Клавиатура → Сочетания клавиш → Дополнительные сочетания."
-    echo "ВАЖНО: выйдите из системы и войдите снова, чтобы GNOME включил расширение KiPass."
     if [ "$(gsettings get org.gnome.shell disable-user-extensions 2>/dev/null)" = "true" ]; then
         echo "Расширения в GNOME сейчас выключены. Включите их в приложении «Расширения»."
     fi
@@ -143,3 +143,15 @@ if ! ldconfig -p 2>/dev/null | grep -q 'libgtk-4\.so\.1'; then
     echo "    sudo apt install libgtk-4-1"
 fi
 echo "Запускайте KiPass из меню приложений (кнопка «Приложения», поиск «KiPass»)."
+
+# GNOME loads new extensions only at login; make this impossible to miss.
+if [ "${NEED_RELOGIN:-}" = 1 ]; then
+    if [ -t 1 ]; then ON=$(printf '\033[1;91m'); OFF=$(printf '\033[0m'); else ON=; OFF=; fi
+    LINE="════════════════════════════════════════════════════════"
+    printf '\n%s%s\n\n' "$ON" "$LINE"
+    printf '   ВАЖНО:  ВЫЙДИТЕ ИЗ СИСТЕМЫ И ВОЙДИТЕ СНОВА!\n\n'
+    printf '   Меню в правом верхнем углу → кнопка питания → «Выйти».\n'
+    printf '   Без этого горячая клавиша Ctrl+Alt+A не узнает,\n'
+    printf '   в каком окне вы находитесь.\n'
+    printf '\n%s%s\n' "$LINE" "$OFF"
+fi
