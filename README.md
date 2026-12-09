@@ -14,13 +14,17 @@ Work in progress, stage 1: reading and writing `.kdbx` files, and the main windo
 |-------|------|-------|
 | 1 | `.kdbx` read/write, main window, master key prompt | done |
 | 2 | Entry and group editor, password generator, search, clipboard auto-clear, lock, save | done, see limits below |
-| 3 | Auto-type (Wayland needs its own solution) | planned |
+| 3 | Auto-type of the selected entry (Ctrl+V) through the desktop portal | done; global hotkey not planned |
 
 Also done: right-click menus, Ctrl+H to show passwords, drag and drop of entries and groups,
 new databases and key files, changing the master key, attachments, one-time passwords (TOTP, Ctrl+T),
 lock after idle time, reopening the last database, an Options window (Tools > Options).
 
-Not done yet: several databases at once, auto-type (stage 3).
+Auto-type: select an entry and press Ctrl+V. KiPass minimizes itself and types into the window
+that was active before. On GNOME (Wayland) the desktop asks once for permission to control the
+keyboard. Only characters of the active keyboard layout can be typed.
+
+Not done yet: several databases at once.
 
 ## Build and run (Ubuntu / Debian)
 
