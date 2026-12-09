@@ -1,14 +1,16 @@
 # KiPass
 
-A native Linux password manager that looks and works like [KeePass 2](https://keepass.info),
-written in Rust with GTK4. It opens and saves the same `.kdbx` files (KDBX 3.1 and 4.x),
-so a database can be shared with KeePass on Windows.
+KiPass is a copy of the Windows password manager [KeePass 2](https://keepass.info) for Linux.
+It has the same windows, menus, icons and keyboard shortcuts as KeePass 2, and it opens and saves
+the same `.kdbx` files (KDBX 3.1 and 4.x). You can use one database with KeePass on Windows and
+with KiPass on Linux.
 
-No Mono, no .NET. Works on Wayland.
+It is a native Linux program written in Rust with GTK4. It does not need Mono or .NET.
+It works on Wayland.
+
+Download: [Releases](https://github.com/Mourat/kipass/releases).
 
 ## Status
-
-Work in progress, stage 1: reading and writing `.kdbx` files, and the main window.
 
 | Stage | What | State |
 |-------|------|-------|
@@ -35,7 +37,8 @@ Not done yet: several databases at once.
 
 ## Install a ready build
 
-Download `kipass-linux-x86_64` and `install-kipass.sh` into one folder, open a terminal there and run
+From the [Releases](https://github.com/Mourat/kipass/releases) page, download `kipass-linux-x86_64`
+and `install-kipass.sh` into one folder, open a terminal there and run
 `sh install-kipass.sh`. KiPass then appears in the applications menu. `sh install-kipass.sh --remove`
 removes it again (databases and settings stay).
 
