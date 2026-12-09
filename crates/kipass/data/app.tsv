@@ -1,0 +1,180 @@
+# KiPass texts: English<TAB>Russian<TAB>French. The English text is the key used in the code.
+&Copy Entry (Encrypted)	&Копировать запись (с шифрованием)	&Copier l'entrée (chiffrée)
+&Delete Entry	&Удалить запись	&Supprimer l'entrée
+&Edit/View Entry...	&Изменить/Просмотреть запись...	&Modifier/afficher l'entrée...
+&Export Entry...	&Экспорт записи...	&Exporter l'entrée...
+&Paste Entry	&Вставить запись	Co&ller l'entrée
+&Print Entry...	Пе&чать записи...	&Imprimer l'entrée...
+&Quick Edit	Б&ыстрое изменение	Modification &rapide
+0 entries	0 записей	0 entrée
+A KeePass 2 style password manager for Linux. Opens .kdbx databases (KDBX 3.1 and 4.x).	Менеджер паролей для Linux в стиле KeePass 2. Открывает базы .kdbx (KDBX 3.1 и 4.x).	Un gestionnaire de mots de passe pour Linux dans le style de KeePass 2. Ouvre les bases .kdbx (KDBX 3.1 et 4.x).
+A_dd	До_бавить	A_jouter
+Algorithm:	Алгоритм:	Algorithme :
+Also include the following characters:	Также включать символы:	Inclure aussi les caractères suivants :
+An empty master password does not protect the database. Enter a password.	Пустой мастер-пароль не защищает базу. Введите пароль.	Un mot de passe principal vide ne protège pas la base de données. Saisissez un mot de passe.
+At least one component is needed: a password or a key file.	Нужен хотя бы один компонент: пароль или ключевой файл.	Il faut au moins un composant : un mot de passe ou un fichier clé.
+Auto-Type: Select an Entry	Автонабор: выберите запись	Saisie automatique : choisissez une entrée
+Auto-lock postponed: there are unsaved changes.	Автоблокировка отложена: есть несохранённые изменения.	Verrouillage automatique reporté : il y a des modifications non enregistrées.
+Auto-type failed	Автонабор не выполнен	Échec de la saisie automatique
+Auto-type sequence: {m}	Последовательность автонабора: {m}	Séquence de saisie automatique : {m}
+Cancel	Отмена	Annuler
+Choose a master password or a key file.	Выберите мастер-пароль или ключевой файл.	Choisissez un mot de passe principal ou un fichier clé.
+Commands: {USERNAME} {PASSWORD} {TITLE} {URL} {NOTES} {S:field name} {TIMEOTP} — field values; {TAB} {ENTER} {SPACE} {BS} {DEL} {UP} {DOWN} {LEFT} {RIGHT} {HOME} {END} {ESC} {F1}…{F16} — keys, {TAB 3} — three times; {DELAY 500} — 0.5 s pause; + Shift, ^ Ctrl, % Alt before a key.	Команды: {USERNAME} {PASSWORD} {TITLE} {URL} {NOTES} {S:имя поля} {TIMEOTP} — значения полей; {TAB} {ENTER} {SPACE} {BS} {DEL} {UP} {DOWN} {LEFT} {RIGHT} {HOME} {END} {ESC} {F1}…{F16} — клавиши, {TAB 3} — три раза; {DELAY 500} — пауза 0,5 с; + Shift, ^ Ctrl, % Alt перед клавишей.	Commandes : {USERNAME} {PASSWORD} {TITLE} {URL} {NOTES} {S:nom du champ} {TIMEOTP} — valeurs des champs ; {TAB} {ENTER} {SPACE} {BS} {DEL} {UP} {DOWN} {LEFT} {RIGHT} {HOME} {END} {ESC} {F1}…{F16} — touches, {TAB 3} — trois fois ; {DELAY 500} — pause de 0,5 s ; + Maj, ^ Ctrl, % Alt avant une touche.
+Copy	Копировать	Copier
+Copy &Password	Копировать &пароль	Copier le &mot de passe
+Copy Entry (&Unencrypted)	Копировать запись (&без шифрования)	Copier l'entrée (&non chiffrée)
+Copy One-Time Password	Копировать одноразовый пароль	Copier le mot de passe à usage unique
+Copy URL	Копировать URL	Copier l'URL
+Could not create the database.\n\n{error}	Не удалось создать базу данных.\n\n{error}	Impossible de créer la base de données.\n\n{error}
+Could not open the database.\n\n{error}	Не удалось открыть базу данных.\n\n{error}	Impossible d'ouvrir la base de données.\n\n{error}
+Could not read the file	Не удалось прочитать файл	Impossible de lire le fichier
+Could not save the database. The file was not changed.\n\n{error}	Не удалось сохранить базу данных. Файл не изменён.\n\n{error}	Impossible d'enregistrer la base de données. Le fichier n'a pas été modifié.\n\n{error}
+Could not save the file	Не удалось сохранить файл	Impossible d'enregistrer le fichier
+Could not write the key file: {e}	Не удалось записать ключевой файл: {e}	Impossible d'écrire le fichier clé : {e}
+Create New Database	Создать новую базу данных	Créer une nouvelle base de données
+Creating database...	Создание базы данных...	Création de la base de données...
+Current code:	Текущий код:	Code actuel :
+Custom _background color:	Свой цвет _фона:	Couleur d'_arrière-plan :
+Custom _foreground color:	Свой основной _цвет:	Couleur de _premier plan :
+D&uplicate Entry...	&Дублировать запись...	D&upliquer l'entrée...
+Database	База	Base
+Database.kdbx	База.kdbx	Base.kdbx
+De_lete	Уд_алить	Su_pprimer
+Delete	Удалить	Supprimer
+Delete the selected entry?	Удалить выбранную запись?	Supprimer l'entrée sélectionnée ?
+Delete the selected group with everything in it?	Удалить выбранную группу со всем содержимым?	Supprimer le groupe sélectionné avec tout son contenu ?
+Digits:	Цифр в коде:	Chiffres :
+Don't Save	Не сохранять	Ne pas enregistrer
+E_xclude expired entries	Искл_ючать просроченные записи	E_xclure les entrées expirées
+E_xclude look-alike characters	_Исключать похожие символы	E_xclure les caractères semblables
+Edit Entry	Правка записи	Modifier l'entrée
+Enable _auto-type for this entry	Разрешить _автонабор для этой записи	Activer la _saisie automatique pour cette entrée
+Enter a field name.	Укажите имя поля.	Saisissez un nom de champ.
+Entries found: {n}	Найдено записей: {n}	Entrées trouvées : {n}
+Exclude the following characters:	Исключать символы:	Exclure les caractères suivants :
+File error: {e}	Ошибка файла: {e}	Erreur de fichier : {e}
+Generate	Создать	Générer
+Group _name	И_мя группы	Nom du _groupe
+How to use: select an entry in KiPass and press Ctrl+V. KiPass minimizes itself and types into the window that was open before it. In any window you can also press Ctrl+Alt+A. The first time, GNOME asks for permission to control the keyboard.	Как пользоваться: выберите запись в KiPass и нажмите Ctrl+V. KiPass свернётся и наберёт данные в окне, которое было открыто перед ним. В любом окне можно также нажать Ctrl+Alt+A. В первый раз GNOME спросит разрешение на управление клавиатурой.	Mode d'emploi : sélectionnez une entrée dans KiPass et appuyez sur Ctrl+V. KiPass se réduit et saisit les données dans la fenêtre ouverte avant lui. Dans n'importe quelle fenêtre, vous pouvez aussi appuyer sur Ctrl+Alt+A. La première fois, GNOME demande l'autorisation de contrôler le clavier.
+If the recycle bin is enabled in the database, the entry moves there. Entries in the recycle bin are deleted permanently.	Если в базе включена корзина, запись переместится в неё. Из корзины запись удаляется окончательно.	Si la corbeille est activée dans la base de données, l'entrée y est déplacée. Les entrées de la corbeille sont supprimées définitivement.
+If the recycle bin is enabled in the database, the group moves there.	Если в базе включена корзина, группа переместится в неё.	Si la corbeille est activée dans la base de données, le groupe y est déplacé.
+Internal error while creating the database.	Внутренняя ошибка при создании базы данных.	Erreur interne lors de la création de la base de données.
+Internal error while opening the database.	Внутренняя ошибка при открытии базы данных.	Erreur interne lors de l'ouverture de la base de données.
+Internal error while saving.	Внутренняя ошибка при сохранении.	Erreur interne lors de l'enregistrement.
+Invalid regular expression: {e}	Неверное регулярное выражение: {e}	Expression régulière non valide : {e}
+It may have been updated by synchronization or another program. If you save now, those changes will be lost (the old version stays next to it in a .bak file).	Возможно, его обновила синхронизация или другая программа. Если сохранить сейчас, те изменения будут потеряны (старая версия останется рядом в файле .bak).	Il a peut-être été mis à jour par une synchronisation ou un autre programme. Si vous enregistrez maintenant, ces modifications seront perdues (l'ancienne version reste à côté dans un fichier .bak).
+KeePass databases (*.kdbx)	Базы данных KeePass (*.kdbx)	Bases de données KeePass (*.kdbx)
+Key not recognized: use letters A–Z and digits 2–7, or an otpauth:// link.	Ключ не распознан: нужны буквы A–Z и цифры 2–7 или ссылка otpauth://.	Clé non reconnue : utilisez les lettres A–Z et les chiffres 2–7, ou un lien otpauth://.
+Keyboard access was not allowed.	Клавиатура не разрешена.	L'accès au clavier n'a pas été autorisé.
+KiPass does not know the title of the active window (the GNOME extension is not enabled). Choose an entry.	KiPass не знает заголовок активного окна (расширение GNOME не включено). Выберите запись.	KiPass ne connaît pas le titre de la fenêtre active (l'extension GNOME n'est pas activée). Choisissez une entrée.
+Length of generated password:	Символов в создаваемом пароле:	Longueur du mot de passe généré :
+Modified	Изменено	Modifié
+Move Entry One &Down	Переместить запись на одну позицию в&низ	Descendre l'entrée d'un &cran
+Move Entry One &Up	Переместить запись на одну позицию &вверх	Monter l'entrée d'&un cran
+Move Entry to &Bottom	Переместить запись в &конец	Déplacer l'entrée en &bas
+Move Entry to &Top	Переместить запись в &начало	Déplacer l'entrée en &haut
+N_otes:	З_аметки:	N_otes :
+Name	Имя	Nom
+Name:	Имя:	Nom :
+Never	Никогда	Jamais
+No characters are selected.	Не выбрано ни одного символа.	Aucun caractère n'est sélectionné.
+No connection to the system portal: {e}	Нет связи с системным порталом: {e}	Pas de connexion au portail du système : {e}
+Not enough different characters for this length.	Недостаточно разных символов для такой длины.	Pas assez de caractères différents pour cette longueur.
+Not supported yet: {s}.	Пока не поддерживается: {s}.	Pas encore pris en charge : {s}.
+One-Time Password (TOTP)	Одноразовый пароль (TOTP)	Mot de passe à usage unique (TOTP)
+One-Time Password...	Одноразовый пароль...	Mot de passe à usage unique...
+One-time password copied. It is valid for {seconds} more s.	Одноразовый пароль скопирован, он действует ещё {seconds} с.	Mot de passe à usage unique copié. Il reste valable {seconds} s.
+Open _URL	Открыть _URL	Ouvrir l'_URL
+Open a database: auto-type will run after that.	Откройте базу данных: после этого автонабор выполнится.	Ouvrez une base de données : la saisie automatique s'exécutera ensuite.
+Override _default sequence:	Переопреде_лить стандартную последовательность автонабора:	Remplacer la séquence par _défaut :
+Overwrite	Перезаписать	Écraser
+P_assword	П_ароль	Mot de _passe
+Paste the secret key that the site shows when you turn on two-factor sign-in (usually next to the QR code), or an otpauth:// link.	Вставьте секретный ключ, который сайт показывает при включении двухфакторного входа (обычно рядом с QR-кодом), или ссылку otpauth://.	Collez la clé secrète que le site affiche lorsque vous activez la connexion à deux facteurs (généralement à côté du code QR), ou un lien otpauth://.
+Period (s):	Период (сек):	Période (s) :
+Protect the value in the database	Защищать значение в базе	Protéger la valeur dans la base de données
+Quality:	Качество:	Qualité :
+Quality: {bits} bits	Качество: {bits} бит	Qualité : {bits} bits
+Remove	Убрать	Retirer
+S_pace	Пробе_л	_Espace
+Save	Сохранить	Enregistrer
+Saving...	Сохранение...	Enregistrement...
+Secret key:	Секретный ключ:	Clé secrète :
+Select Group	Выбор группы	Choisir un groupe
+Select or create a key file.	Выберите или создайте ключевой файл.	Choisissez ou créez un fichier clé.
+Show or hide passwords	Показать или скрыть пароли	Afficher ou masquer les mots de passe
+Size	Размер	Taille
+Ta_gs	Те_ги	É_tiquettes
+The current keyboard layout has no keys for: {list}\nGNOME can only press keys of the active layout. Switch the layout (for example, to English) and try again.	В текущей раскладке клавиатуры нет символов: {list}\nGNOME может нажимать только клавиши активной раскладки. Переключите раскладку (например, на английскую) и повторите.	La disposition actuelle du clavier n'a pas de touches pour : {list}\nGNOME ne peut appuyer que sur les touches de la disposition active. Changez de disposition (par exemple, l'anglaise) et réessayez.
+The database has no root group.	В базе данных нет корневой группы.	La base de données n'a pas de groupe racine.
+The expiry date must look like YYYY-MM-DD HH:MM:SS.	Дата окончания должна быть в виде ГГГГ-ММ-ДД ЧЧ:ММ:СС.	La date d'expiration doit être au format AAAA-MM-JJ HH:MM:SS.
+The file is damaged or has an unknown format ({s}).	Файл повреждён или имеет неизвестный формат ({s}).	Le fichier est endommagé ou son format est inconnu ({s}).
+The file on disk was changed after it was opened.	Файл на диске был изменён после открытия.	Le fichier sur le disque a été modifié après son ouverture.
+The interface and file format are based on KeePass 2 by Dominik Reichl.	Интерфейс и формат файла основаны на KeePass 2, автор Dominik Reichl.	L'interface et le format de fichier sont basés sur KeePass 2 de Dominik Reichl.
+The master key has been changed. Save the database to apply the change.	Мастер-ключ изменён. Сохраните базу данных, чтобы изменение вступило в силу.	La clé principale a été modifiée. Enregistrez la base de données pour appliquer la modification.
+The password and its repetition do not match.	Пароль и его повтор не совпадают.	Le mot de passe et sa confirmation ne correspondent pas.
+The system portal service (xdg-desktop-portal) did not answer. Auto-type works in a normal GNOME session.\n\nDetails: {details}	Системная служба порталов (xdg-desktop-portal) не ответила. Автонабор работает в обычном сеансе GNOME.\n\nПодробности: {details}	Le service de portails du système (xdg-desktop-portal) n'a pas répondu. La saisie automatique fonctionne dans une session GNOME normale.\n\nDétails : {details}
+The system rejected the request ({method}).	Система отклонила запрос ({method}).	Le système a rejeté la demande ({method}).
+This entry has no one-time password (Edit Entry → Advanced).	У этой записи не настроен одноразовый пароль (Правка записи → Дополнительно).	Cette entrée n'a pas de mot de passe à usage unique (Modifier l'entrée → Avancé).
+This name is used by a standard field.	Это имя занято стандартным полем.	Ce nom est utilisé par un champ standard.
+Title	Название	Titre
+Type	Набрать	Saisir
+Typing was interrupted: {e}	Набор прерван: {e}	La saisie a été interrompue : {e}
+U_RL:	URL-_ссылка:	U_RL :
+Un_derline	Подч_ёркивание	_Soulignement
+User Name	Логин	Nom d'utilisateur
+Value	Значение	Valeur
+Value:	Значение:	Valeur :
+Ve_rsions:	Ве_рсии:	Ve_rsions :
+Window: “{t}”. No single matching entry was found, choose one.	Окно: «{t}». Подходящая запись не найдена однозначно, выберите её.	Fenêtre : « {t} ». Aucune entrée correspondante unique n'a été trouvée, choisissez-en une.
+Wrong master password or key file.	Неверный мастер-пароль или ключевой файл.	Mot de passe principal ou fichier clé incorrect.
+You refused KiPass control of the keyboard.	Вы отказали KiPass в управлении клавиатурой.	Vous avez refusé à KiPass le contrôle du clavier.
+_Add	_Добавить	_Ajouter
+_Brackets	Ско_бки	Cro_chets
+_Browse...	_Обзор...	_Parcourir...
+_Case sensitive	Учитывать регистр _букв	Respecter la _casse
+_Create...	_Создать...	_Créer...
+_Delete	_Удалить	_Supprimer
+_Digits	_Цифры	_Chiffres
+_Edit	_Изменить	_Modifier
+_Expires:	_Истекает:	_Expire :
+_Icon:	_Значок:	_Icône :
+_Inherit default auto-type sequence from group	_Наследовать стандартную последовательность автонабора группы	_Hériter de la séquence de saisie automatique du groupe
+_Key file:	_Ключевой файл:	Fichier _clé :
+_Lower-case letters	_Строчные буквы	Lettres m_inuscules
+_Master password:	_Мастер-пароль:	Mot de passe _principal :
+_Minus	_Минус	_Moins
+_Name:	_Имя:	_Nom :
+_No repeated characters	_Запретить повтор символов	_Pas de caractères répétés
+_Notes	Зам_етки	_Notes
+_Notes:	_Заметки:	_Notes :
+_Other strings	_Другие строки	_Autres champs
+_Override URL:	_Переопределить URL-ссылку:	Remplacer l'_URL :
+_Password:	_Пароль:	_Mot de passe :
+_Regular expression	_Регулярное выражение	Expression _régulière
+_Repeat password:	_Повторите пароль:	_Confirmer le mot de passe :
+_Repeat:	По_втор пароля:	_Confirmer :
+_Restore	_Восстановить	_Restaurer
+_Save	_Сохранить	_Enregistrer
+_Special characters	Особ_ые символы	Caractères _spéciaux
+_Tags:	_Теги:	É_tiquettes :
+_Title	_Заголовок	_Titre
+_Title:	_Название:	_Titre :
+_Upper-case letters	_Заглавные буквы	Lettres _majuscules
+_User name	_Логин	Nom d'_utilisateur
+_User name:	_Логин:	Nom d'_utilisateur :
+key.keyx	ключ.keyx	cle.keyx
+{bits} bits, {chars} chars	{bits} бит, {chars} зн.	{bits} bits, {chars} caract.
+{code}  ({seconds} s left)	{code}  (ещё {seconds} с)	{code}  (encore {seconds} s)
+{message} The clipboard will be cleared in {seconds} s.	{message} Буфер будет очищен через {seconds} с.	{message} Le presse-papiers sera vidé dans {seconds} s.
+{selected} of {total} selected	{selected} из {total} выбрано	{selected} sur {total} sélectionnées
+“Restore” puts the fields of the selected version into this form. The changes take effect after OK.	«Восстановить» подставляет поля выбранной версии в эту форму. Изменения вступят в силу после OK.	« Restaurer » place les champs de la version sélectionnée dans ce formulaire. Les modifications prennent effet après OK.
+Groups in parentheses ( ) are not supported yet.	Группы в скобках ( ) пока не поддерживаются.	Les groupes entre parenthèses ( ) ne sont pas encore pris en charge.
+No closing brace after “{}”	Нет закрывающей скобки после «{}»	Accolade fermante manquante après « {} »
+{DELAY} expects a number of milliseconds.	{DELAY} ждёт число миллисекунд.	{DELAY} attend un nombre de millisecondes.
+“{}”: a repeat count must follow the key name.	«{}»: после имени клавиши нужно число повторов.	« {} » : un nombre de répétitions doit suivre le nom de la touche.
+Modifier keys before “{}” are not supported.	Клавиши-модификаторы перед «{}» не поддерживаются.	Les touches de modification avant « {} » ne sont pas prises en charge.
+Unknown or unsupported command “{}”.	Неизвестная или неподдерживаемая команда «{}».	Commande inconnue ou non prise en charge « {} ».
+The sequence ends with a modifier key (+ ^ % @).	Последовательность заканчивается клавишей-модификатором (+ ^ % @).	La séquence se termine par une touche de modification (+ ^ % @).
+Auto-type is disabled for this entry (Edit Entry → Auto-Type).	Автонабор выключен в этой записи (Правка записи → Автонабор).	La saisie automatique est désactivée pour cette entrée (Modifier l'entrée → Saisie automatique).
+Entry not found.	Запись не найдена.	Entrée introuvable.
+Auto-type is disabled for the group “{}”.	Автонабор выключен для группы «{}».	La saisie automatique est désactivée pour le groupe « {} ».

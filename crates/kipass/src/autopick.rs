@@ -1,5 +1,6 @@
 //! "Which entry?" window of global auto-type (KeePass `AutoTypeCtxForm`).
 
+use crate::strings::tr;
 use gtk4::{self as gtk, glib, prelude::*};
 use kdbx::Entry;
 use std::rc::Rc;
@@ -7,14 +8,14 @@ use std::rc::Rc;
 /// `on_pick` gets the index into `items`. The window has no parent on purpose: when it closes,
 /// GNOME gives the focus back to the window the user wants to type into, not to KiPass.
 pub fn show(window_title: Option<&str>, items: &[Entry], on_pick: impl Fn(usize) + 'static) {
-    let win = gtk::Window::builder().title("Автонабор: выберите запись").default_width(560).default_height(380).build();
+    let win = gtk::Window::builder().title(tr("Auto-Type: Select an Entry")).default_width(560).default_height(380).build();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     for set in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
         set(root.upcast_ref(), 12);
     }
     let what = match window_title {
-        Some(t) => format!("Окно: «{t}». Подходящая запись не найдена однозначно, выберите её."),
-        None => "KiPass не знает заголовок активного окна (расширение GNOME не включено). Выберите запись.".into(),
+        Some(t) => tr("Window: “{t}”. No single matching entry was found, choose one.").replace("{t}", t),
+        None => tr("KiPass does not know the title of the active window (the GNOME extension is not enabled). Choose an entry.").into(),
     };
     root.append(&gtk::Label::builder().label(what).wrap(true).xalign(0.0).build());
     let search = gtk::SearchEntry::new();
@@ -34,7 +35,7 @@ pub fn show(window_title: Option<&str>, items: &[Entry], on_pick: impl Fn(usize)
         });
     }
     let view = gtk::TreeView::with_model(&filter);
-    for (i, t) in [(0, "Название"), (1, "Логин"), (2, "URL")] {
+    for (i, t) in [(0, tr("Title")), (1, tr("User Name")), (2, "URL")] {
         let c = gtk::TreeViewColumn::new();
         c.set_title(t);
         c.set_resizable(true);
@@ -63,9 +64,9 @@ pub fn show(window_title: Option<&str>, items: &[Entry], on_pick: impl Fn(usize)
     }
     root.append(&gtk::ScrolledWindow::builder().child(&view).vexpand(true).has_frame(true).build());
 
-    let ok = gtk::Button::with_label("Набрать");
+    let ok = gtk::Button::with_label(tr("Type"));
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label("Отмена");
+    let cancel = gtk::Button::with_label(tr("Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     buttons.append(&ok);

@@ -16,7 +16,7 @@ pub fn image(id: u32) -> gtk::Image {
 }
 
 pub fn show(parent: &gtk::Window, current: u32, on_pick: impl Fn(u32) + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("IconPickerForm.#title", "Выбор значка")).default_width(380).default_height(300).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("IconPickerForm.#title", "Select Icon")).default_width(380).default_height(300).build();
     let flow = gtk::FlowBox::builder().max_children_per_line(10).min_children_per_line(10).selection_mode(gtk::SelectionMode::Single).homogeneous(true).activate_on_single_click(false).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     for id in 0..ICON_COUNT {
         let img = image(id);
@@ -31,7 +31,7 @@ pub fn show(parent: &gtk::Window, current: u32, on_pick: impl Fn(u32) + 'static)
 
     let ok = gtk::Button::with_label(&strings::plain("IconPickerForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label(&strings::plain("IconPickerForm.m_btnCancel", "Отмена"));
+    let cancel = gtk::Button::with_label(&strings::plain("IconPickerForm.m_btnCancel", "Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     buttons.set_margin_bottom(10);

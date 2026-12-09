@@ -1,5 +1,6 @@
 //! Add or edit a group (KeePass `GroupForm`).
 
+use crate::strings::tr;
 use crate::{iconpick, strings};
 use gtk4::{self as gtk, prelude::*};
 use std::{cell::Cell, rc::Rc};
@@ -26,14 +27,14 @@ pub fn show(parent: &gtk::Window, title: &str, initial: GroupData, on_ok: impl F
     notes.buffer().set_text(&initial.notes);
     let notes_scroll = gtk::ScrolledWindow::builder().child(&notes).min_content_height(90).has_frame(true).build();
 
-    let l = label("m_lblName", "_Имя:");
+    let l = label("m_lblName", tr("_Name:"));
     l.set_mnemonic_widget(Some(&name));
     grid.attach(&l, 0, 0, 1, 1);
     grid.attach(&name, 1, 0, 1, 1);
-    grid.attach(&label("m_lblIcon", "_Значок:"), 0, 1, 1, 1);
+    grid.attach(&label("m_lblIcon", tr("_Icon:")), 0, 1, 1, 1);
     icon_btn.set_halign(gtk::Align::Start);
     grid.attach(&icon_btn, 1, 1, 1, 1);
-    let l = label("m_lblNotes", "З_аметки:");
+    let l = label("m_lblNotes", tr("N_otes:"));
     l.set_mnemonic_widget(Some(&notes));
     l.set_valign(gtk::Align::Start);
     grid.attach(&l, 0, 2, 1, 1);
@@ -52,7 +53,7 @@ pub fn show(parent: &gtk::Window, title: &str, initial: GroupData, on_ok: impl F
 
     let ok = gtk::Button::with_label(&strings::plain("GroupForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label(&strings::plain("GroupForm.m_btnCancel", "Отмена"));
+    let cancel = gtk::Button::with_label(&strings::plain("GroupForm.m_btnCancel", "Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     buttons.append(&ok);

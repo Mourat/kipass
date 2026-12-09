@@ -63,20 +63,20 @@ impl Settings {
 }
 
 pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title(strings::plain("OptionsForm.#title", "Настройки")).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title(strings::plain("OptionsForm.#title", "Settings")).build();
     let grid = gtk::Grid::builder().row_spacing(10).column_spacing(10).margin_top(14).margin_bottom(14).margin_start(14).margin_end(14).build();
 
     let clip = gtk::SpinButton::with_range(1.0, 3600.0, 1.0);
     clip.set_value(cur.clip_secs as f64);
-    let lock_on = gtk::CheckButton::with_label(&strings::plain("KPRes.LockAfterTime", "Блокировать при неактивности (сек)").replace("KeePass", "KiPass"));
+    let lock_on = gtk::CheckButton::with_label(&strings::plain("KPRes.LockAfterTime", "Lock after inactivity (s)").replace("KeePass", "KiPass"));
     lock_on.set_active(cur.lock_secs > 0);
     let lock = gtk::SpinButton::with_range(10.0, 86_400.0, 10.0);
     lock.set_value(if cur.lock_secs > 0 { cur.lock_secs } else { 300 } as f64);
     lock_on.bind_property("active", &lock, "sensitive").sync_create().build();
-    let open_last = gtk::CheckButton::with_label(&strings::plain("KPRes.AutoRememberOpenLastFile", "Открывать последнюю базу данных при запуске"));
+    let open_last = gtk::CheckButton::with_label(&strings::plain("KPRes.AutoRememberOpenLastFile", "Open the last database at startup"));
     open_last.set_active(cur.open_last);
 
-    let l = gtk::Label::builder().label(strings::plain("KPRes.ClipboardClearTime", "Автоочистка буфера обмена (сек)")).xalign(0.0).build();
+    let l = gtk::Label::builder().label(strings::plain("KPRes.ClipboardClearTime", "Clear the clipboard after (s)")).xalign(0.0).build();
     grid.attach(&l, 0, 0, 1, 1);
     grid.attach(&clip, 1, 0, 1, 1);
     grid.attach(&lock_on, 0, 1, 1, 1);
@@ -85,7 +85,7 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
 
     let ok = gtk::Button::with_label(&strings::plain("OptionsForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label(&strings::plain("OptionsForm.m_btnCancel", "Отмена"));
+    let cancel = gtk::Button::with_label(&strings::plain("OptionsForm.m_btnCancel", "Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     buttons.set_margin_top(6);

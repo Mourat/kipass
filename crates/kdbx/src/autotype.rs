@@ -105,7 +105,7 @@ pub fn compile(seq: &str, e: &Entry, now: i64) -> Result<Vec<Action>, String> {
             '%' => mods.push(ALT),
             '@' => mods.push(SUPER),
             '~' => push(&mut out, &mut mods, ENTER),
-            '(' | ')' => return Err("Группы в скобках ( ) пока не поддерживаются.".into()),
+            '(' | ')' => return Err("Groups in parentheses ( ) are not supported yet.".into()),
             '{' => {
                 let mut inner = String::new();
                 // "{}}" and "{{}" are the braces themselves
@@ -119,7 +119,7 @@ pub fn compile(seq: &str, e: &Entry, now: i64) -> Result<Vec<Action>, String> {
                     match chars.next() {
                         Some('}') => break,
                         Some(c) => inner.push(c),
-                        None => return Err(format!("Нет закрывающей скобки после «{{{inner}»")),
+                        None => return Err(format!("No closing brace after “{{{inner}”")),
                     }
                 }
                 // "{S:Field name}" may contain spaces; other commands take an argument after a space or "=".
@@ -130,13 +130,13 @@ pub fn compile(seq: &str, e: &Entry, now: i64) -> Result<Vec<Action>, String> {
                 };
                 let upper = name.to_ascii_uppercase();
                 if upper == "DELAY" {
-                    let ms = arg.as_deref().and_then(|a| a.parse::<u32>().ok()).ok_or("{DELAY} ждёт число миллисекунд.")?;
+                    let ms = arg.as_deref().and_then(|a| a.parse::<u32>().ok()).ok_or("{DELAY} expects a number of milliseconds.")?;
                     out.push(if inner.contains('=') { Action::KeyDelay(ms) } else { Action::Delay(ms) });
                     continue;
                 }
                 if let Some(k) = named_key(&upper) {
                     let times = match arg {
-                        Some(a) => a.parse::<u32>().map_err(|_| format!("«{{{inner}}}»: после имени клавиши нужно число повторов."))?,
+                        Some(a) => a.parse::<u32>().map_err(|_| format!("“{{{inner}}}”: a repeat count must follow the key name."))?,
                         None => 1,
                     };
                     let held = std::mem::take(&mut mods);
@@ -146,16 +146,16 @@ pub fn compile(seq: &str, e: &Entry, now: i64) -> Result<Vec<Action>, String> {
                     continue;
                 }
                 if !mods.is_empty() {
-                    return Err(format!("Клавиши-модификаторы перед «{{{inner}}}» не поддерживаются."));
+                    return Err(format!("Modifier keys before “{{{inner}}}” are not supported."));
                 }
-                let value = placeholder(&inner, e, now).ok_or_else(|| format!("Неизвестная или неподдерживаемая команда «{{{inner}}}»."))?;
+                let value = placeholder(&inner, e, now).ok_or_else(|| format!("Unknown or unsupported command “{{{inner}}}”."))?;
                 out.extend(value.chars().map(|c| Action::Key { keysym: char_keysym(c), mods: vec![] }));
             }
             c => push(&mut out, &mut mods, char_keysym(c)),
         }
     }
     if !mods.is_empty() {
-        return Err("Последовательность заканчивается клавишей-модификатором (+ ^ % @).".into());
+        return Err("The sequence ends with a modifier key (+ ^ % @).".into());
     }
     Ok(out)
 }
@@ -244,17 +244,17 @@ impl Database {
     /// else the default), or an error text when auto-type is turned off for it.
     pub fn autotype_sequence(&self, e: &Entry) -> Result<String, String> {
         if !e.autotype_enabled {
-            return Err("Автонабор выключен в этой записи (Правка записи → Автонабор).".into());
+            return Err("Auto-type is disabled for this entry (Edit Entry → Auto-Type).".into());
         }
-        let root = self.xml.child("Root").and_then(|r| r.child("Group")).ok_or("В базе нет корневой группы.")?;
+        let root = self.xml.child("Root").and_then(|r| r.child("Group")).ok_or("The database has no root group.")?;
         let mut path = Vec::new();
         if !group_path(root, &e.uuid, &mut path) {
-            return Err("Запись не найдена.".into());
+            return Err("Entry not found.".into());
         }
         let mut seq = DEFAULT_SEQUENCE.to_string();
         for g in &path {
             if g.child_text("EnableAutoType").eq_ignore_ascii_case("false") {
-                return Err(format!("Автонабор выключен для группы «{}».", g.child_text("Name")));
+                return Err(format!("Auto-type is disabled for the group “{}”.", g.child_text("Name")));
             }
             if !g.child_text("DefaultAutoTypeSequence").trim().is_empty() {
                 seq = g.child_text("DefaultAutoTypeSequence").to_string();

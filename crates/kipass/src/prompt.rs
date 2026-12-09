@@ -1,5 +1,6 @@
 //! The master key window (KeePass `KeyPromptForm`).
 
+use crate::strings::tr;
 use crate::{icons, strings};
 use gtk4::{self as gtk, gio, glib, prelude::*};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
@@ -11,7 +12,7 @@ pub struct KeyInput {
 
 /// Shows the window and calls `done` once: with the key, or `None` when cancelled.
 pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: impl FnOnce(Option<KeyInput>) + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title(strings::plain("KPRes.OpenDatabase", "Открыть базу данных")).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title(strings::plain("KPRes.OpenDatabase", "Open Database")).build();
     let done: Rc<RefCell<Option<Box<dyn FnOnce(Option<KeyInput>)>>>> = Rc::new(RefCell::new(Some(Box::new(done))));
     let finish = {
         let win = win.clone();
@@ -41,7 +42,7 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
     texts.set_margin_top(10);
     texts.set_margin_bottom(10);
     let title = gtk::Label::builder().xalign(0.0).use_markup(true).build();
-    title.set_markup(&format!("<b>{}</b>", glib::markup_escape_text(&strings::plain("KPRes.EnterCompositeKey", "Введите мастер-ключ"))));
+    title.set_markup(&format!("<b>{}</b>", glib::markup_escape_text(&strings::plain("KPRes.EnterCompositeKey", "Enter Master Key"))));
     let name = db_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let sub = gtk::Label::builder().xalign(0.0).label(name).ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(60).build();
     sub.set_tooltip_text(Some(&db_path.display().to_string()));
@@ -53,7 +54,7 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
 
     let grid = gtk::Grid::builder().row_spacing(8).column_spacing(8).margin_top(14).margin_bottom(8).margin_start(14).margin_end(14).build();
 
-    let cb_pw = gtk::CheckButton::with_mnemonic(&strings::mnemonic("KeyPromptForm.m_cbPassword", "_Мастер-пароль:"));
+    let cb_pw = gtk::CheckButton::with_mnemonic(&strings::mnemonic("KeyPromptForm.m_cbPassword", "_Master password:"));
     cb_pw.set_active(true);
     let pw = gtk::Entry::builder().visibility(false).hexpand(true).width_chars(36).activates_default(true).build();
     let hide = gtk::ToggleButton::with_label("***");
@@ -65,7 +66,7 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
     grid.attach(&pw, 1, 0, 1, 1);
     grid.attach(&hide, 2, 0, 1, 1);
 
-    let cb_kf = gtk::CheckButton::with_mnemonic(&strings::mnemonic("KeyPromptForm.m_cbKeyFile", "_Ключевой файл:"));
+    let cb_kf = gtk::CheckButton::with_mnemonic(&strings::mnemonic("KeyPromptForm.m_cbKeyFile", "_Key file:"));
     let kf = gtk::Entry::builder().hexpand(true).sensitive(false).editable(false).build();
     let browse = gtk::Button::with_label("...");
     browse.set_sensitive(false);
@@ -86,7 +87,7 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
     {
         let (kf, cb_kf, win) = (kf.clone(), cb_kf.clone(), win.clone());
         browse.connect_clicked(move |_| {
-            let dlg = gtk::FileDialog::builder().title(strings::plain("KPRes.KeyFileSelect", "Выбрать ключевой файл")).build();
+            let dlg = gtk::FileDialog::builder().title(strings::plain("KPRes.KeyFileSelect", "Select Key File")).build();
             let (kf, cb_kf) = (kf.clone(), cb_kf.clone());
             dlg.open(Some(&win), gio::Cancellable::NONE, move |r| {
                 if let Some(p) = r.ok().and_then(|f| f.path()) {
@@ -103,7 +104,7 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
     buttons.set_margin_end(14);
     let ok = gtk::Button::with_label(&strings::plain("KeyPromptForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label(&strings::plain("KeyPromptForm.m_btnCancel", "Отмена"));
+    let cancel = gtk::Button::with_label(&strings::plain("KeyPromptForm.m_btnCancel", "Cancel"));
     buttons.append(&ok);
     buttons.append(&cancel);
     root.append(&buttons);
@@ -116,7 +117,7 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
             let password = cb_pw.is_active().then(|| pw.text().to_string());
             let key_file = (cb_kf.is_active() && !kf.text().is_empty()).then(|| PathBuf::from(kf.text().as_str()));
             if password.is_none() && key_file.is_none() {
-                msg.set_text("Выберите мастер-пароль или ключевой файл.");
+                msg.set_text(tr("Choose a master password or a key file."));
                 return;
             }
             pw.set_text(""); // do not leave the password in the widget

@@ -1,5 +1,6 @@
 //! The password generator window (KeePass `PwGeneratorForm`).
 
+use crate::strings::tr;
 use crate::strings;
 use gtk4::{self as gtk, prelude::*};
 use kdbx::generator::{generate, Options};
@@ -7,7 +8,7 @@ use std::rc::Rc;
 
 /// `on_ok` receives the password when the user confirms; without it the window only offers "copy".
 pub fn show(parent: &gtk::Window, on_ok: Option<Box<dyn Fn(String)>>) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("PwGeneratorForm.#title", "Генератор паролей")).resizable(false).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("PwGeneratorForm.#title", "Password Generator")).resizable(false).build();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     for f in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
         f(root.upcast_ref(), 14);
@@ -21,16 +22,16 @@ pub fn show(parent: &gtk::Window, on_ok: Option<Box<dyn Fn(String)>>) {
     };
     let len = gtk::SpinButton::with_range(1.0, 1024.0, 1.0);
     len.set_value(d.length as f64);
-    let upper = check("m_cbUpperCase", "_Заглавные буквы", d.upper);
-    let lower = check("m_cbLowerCase", "_Строчные буквы", d.lower);
-    let digits = check("m_cbDigits", "_Цифры", d.digits);
-    let minus = check("m_cbMinus", "_Минус", d.minus);
-    let underline = check("m_cbUnderline", "Подч_ёркивание", d.underline);
-    let space = check("m_cbSpace", "Пробе_л", d.space);
-    let special = check("m_cbSpecial", "Особ_ые символы", d.special);
-    let brackets = check("m_cbBrackets", "Ско_бки", d.brackets);
-    let lookalike = check("m_cbExcludeLookAlike", "_Исключать похожие символы", d.exclude_lookalike);
-    let unique = check("m_cbNoRepeat", "_Запретить повтор символов", d.unique);
+    let upper = check("m_cbUpperCase", tr("_Upper-case letters"), d.upper);
+    let lower = check("m_cbLowerCase", tr("_Lower-case letters"), d.lower);
+    let digits = check("m_cbDigits", tr("_Digits"), d.digits);
+    let minus = check("m_cbMinus", tr("_Minus"), d.minus);
+    let underline = check("m_cbUnderline", tr("Un_derline"), d.underline);
+    let space = check("m_cbSpace", tr("S_pace"), d.space);
+    let special = check("m_cbSpecial", tr("_Special characters"), d.special);
+    let brackets = check("m_cbBrackets", tr("_Brackets"), d.brackets);
+    let lookalike = check("m_cbExcludeLookAlike", tr("E_xclude look-alike characters"), d.exclude_lookalike);
+    let unique = check("m_cbNoRepeat", tr("_No repeated characters"), d.unique);
     let custom = gtk::Entry::builder().hexpand(true).build();
     let exclude = gtk::Entry::builder().hexpand(true).build();
 
@@ -40,29 +41,29 @@ pub fn show(parent: &gtk::Window, on_ok: Option<Box<dyn Fn(String)>>) {
         l.set_xalign(0.0);
         l
     };
-    grid.attach(&lbl("m_lblNumGenChars", "Символов в создаваемом пароле:"), 0, 0, 1, 1);
+    grid.attach(&lbl("m_lblNumGenChars", tr("Length of generated password:")), 0, 0, 1, 1);
     grid.attach(&len, 1, 0, 1, 1);
     let sets = [&upper, &lower, &digits, &minus, &underline, &space, &special, &brackets, &lookalike, &unique];
     for (i, c) in sets.iter().enumerate() {
         grid.attach(*c, 0, i as i32 + 1, 2, 1);
     }
-    grid.attach(&lbl("m_lblCustomChars", "Также включать символы:"), 0, 11, 1, 1);
+    grid.attach(&lbl("m_lblCustomChars", tr("Also include the following characters:")), 0, 11, 1, 1);
     grid.attach(&custom, 1, 11, 1, 1);
-    grid.attach(&lbl("m_lblExcludeChars", "Исключать символы:"), 0, 12, 1, 1);
+    grid.attach(&lbl("m_lblExcludeChars", tr("Exclude the following characters:")), 0, 12, 1, 1);
     grid.attach(&exclude, 1, 12, 1, 1);
 
     let notebook = gtk::Notebook::new();
-    notebook.append_page(&grid, Some(&gtk::Label::new(Some(&strings::plain("PwGeneratorForm.m_tabSettings", "Настройки")))));
+    notebook.append_page(&grid, Some(&gtk::Label::new(Some(&strings::plain("PwGeneratorForm.m_tabSettings", "Settings")))));
     let preview = gtk::TextView::builder().editable(false).monospace(true).build();
     let preview_scroll = gtk::ScrolledWindow::builder().child(&preview).min_content_height(200).min_content_width(380).build();
-    notebook.append_page(&preview_scroll, Some(&gtk::Label::new(Some(&strings::plain("PwGeneratorForm.m_tabPreview", "Предпросмотр паролей")))));
+    notebook.append_page(&preview_scroll, Some(&gtk::Label::new(Some(&strings::plain("PwGeneratorForm.m_tabPreview", "Preview")))));
     root.append(&notebook);
 
     // The result line: the password, its strength and a copy button.
     let result = gtk::Entry::builder().hexpand(true).build();
     result.add_css_class("monospace");
-    let again = gtk::Button::with_label("Создать");
-    let copy = gtk::Button::with_label("Копировать");
+    let again = gtk::Button::with_label(tr("Generate"));
+    let copy = gtk::Button::with_label(tr("Copy"));
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     line.append(&result);
     line.append(&again);
@@ -75,7 +76,7 @@ pub fn show(parent: &gtk::Window, on_ok: Option<Box<dyn Fn(String)>>) {
     buttons.set_halign(gtk::Align::End);
     let ok = gtk::Button::with_label(&strings::plain("PwGeneratorForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label(&strings::plain("PwGeneratorForm.m_btnCancel", "Отмена"));
+    let cancel = gtk::Button::with_label(&strings::plain("PwGeneratorForm.m_btnCancel", "Cancel"));
     buttons.append(&ok);
     buttons.append(&cancel);
     root.append(&buttons);
@@ -108,7 +109,7 @@ pub fn show(parent: &gtk::Window, on_ok: Option<Box<dyn Fn(String)>>) {
             match generate(&o) {
                 Ok(p) => {
                     result.set_text(&p);
-                    bits.set_text(&format!("Качество: {:.0} бит", o.bits()));
+                    bits.set_text(&tr("Quality: {bits} bits").replace("{bits}", &format!("{:.0}", o.bits())));
                     let mut text = String::new();
                     for _ in 0..12 {
                         text += &generate(&o).unwrap_or_default();
@@ -119,8 +120,8 @@ pub fn show(parent: &gtk::Window, on_ok: Option<Box<dyn Fn(String)>>) {
                 Err(e) => {
                     result.set_text("");
                     bits.set_text(&match e {
-                        "no characters selected" => "Не выбрано ни одного символа.".to_string(),
-                        _ => "Недостаточно разных символов для такой длины.".to_string(),
+                        "no characters selected" => tr("No characters are selected.").to_string(),
+                        _ => tr("Not enough different characters for this length.").to_string(),
                     });
                     preview.buffer().set_text("");
                 }

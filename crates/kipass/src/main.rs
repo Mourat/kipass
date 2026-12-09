@@ -20,6 +20,7 @@ mod prompt;
 mod settings;
 mod strings;
 
+use crate::strings::tr;
 use gtk4::{self as gtk, gio, glib, prelude::*};
 use kdbx::{CompositeKey, Database, Entry, Group};
 use menu_def::{Item, MENU};
@@ -222,7 +223,7 @@ const G_NAME: u32 = 1;
 const G_ID: u32 = 2;
 const G_EXPANDED: u32 = 3;
 // Entry list columns: icon, title, user, password, url, notes, entry index, expired, group index
-const E_COLS: [(&str, &str); 5] = [("Title", "Название"), ("UserName", "Логин"), ("Password", "Пароль"), ("URL", "URL"), ("Notes", "Заметки")];
+const E_COLS: [(&str, &str); 5] = [("Title", "Title"), ("UserName", "User Name"), ("Password", "Password"), ("URL", "URL"), ("Notes", "Notes")];
 
 impl Ui {
     fn new(app: &gtk::Application) -> Rc<Ui> {
@@ -323,8 +324,8 @@ impl Ui {
         bar.set_margin_end(6);
         bar.set_margin_top(2);
         bar.set_margin_bottom(2);
-        let status = gtk::Label::builder().xalign(0.0).hexpand(true).label(strings::plain("KPRes.Ready", "Готов.")).build();
-        let selected = gtk::Label::new(Some("0 записей"));
+        let status = gtk::Label::builder().xalign(0.0).hexpand(true).label(strings::plain("KPRes.Ready", "Ready.")).build();
+        let selected = gtk::Label::new(Some(tr("0 entries")));
         bar.append(&status);
         bar.append(&selected);
         vbox.append(&bar);
@@ -341,7 +342,7 @@ impl Ui {
             toolbar,
             status,
             selected,
-            quick: gtk::SearchEntry::builder().placeholder_text(strings::plain("KPRes.Search", "Поиск...")).sensitive(false).width_chars(22).build(),
+            quick: gtk::SearchEntry::builder().placeholder_text(strings::plain("KPRes.Search", "Search...")).sensitive(false).width_chars(22).build(),
             open: RefCell::new(None),
             locked: RefCell::new(None),
             results: RefCell::new(None),
@@ -575,7 +576,7 @@ impl Ui {
         let title = match &*self.open.borrow() {
             Some(o) => format!("{}{} - {APP_NAME}", if o.dirty { "* " } else { "" }, o.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             None => match &*self.locked.borrow() {
-                Some(p) => format!("{} [{}] - {APP_NAME}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), strings::plain("KPRes.Locked", "Заблокировано")),
+                Some(p) => format!("{} [{}] - {APP_NAME}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), strings::plain("KPRes.Locked", "Locked")),
                 None => APP_NAME.to_string(),
             },
         };
@@ -600,15 +601,15 @@ impl Ui {
 
     fn choose_file(self: &Rc<Self>) {
         let filter_kdbx = gtk::FileFilter::new();
-        filter_kdbx.set_name(Some("Базы данных KeePass (*.kdbx)"));
+        filter_kdbx.set_name(Some(tr("KeePass databases (*.kdbx)")));
         filter_kdbx.add_pattern("*.kdbx");
         let filter_all = gtk::FileFilter::new();
-        filter_all.set_name(Some(&strings::plain("KPRes.AllFiles", "Все файлы")));
+        filter_all.set_name(Some(&strings::plain("KPRes.AllFiles", "All files")));
         filter_all.add_pattern("*");
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter_kdbx);
         filters.append(&filter_all);
-        let dlg = gtk::FileDialog::builder().title(strings::plain("KPRes.OpenDatabaseFile", "Открыть файл с базой данных")).filters(&filters).build();
+        let dlg = gtk::FileDialog::builder().title(strings::plain("KPRes.OpenDatabaseFile", "Open Database File")).filters(&filters).build();
         let ui = self.clone();
         dlg.open(Some(&self.win), gio::Cancellable::NONE, move |r| {
             if let Some(p) = r.ok().and_then(|f| f.path()) {
@@ -628,7 +629,7 @@ impl Ui {
         let p = path.clone();
         prompt::show(self.win.upcast_ref(), &path, error.as_deref(), move |input| {
             let Some(input) = input else { return };
-            ui.status.set_text(&strings::plain("KPRes.OpeningDatabase2", "Открывается база данных..."));
+            ui.status.set_text(&strings::plain("KPRes.OpeningDatabase2", "Opening database..."));
             let ui2 = ui.clone();
             glib::spawn_future_local(async move {
                 let path = p.clone();
@@ -638,31 +639,31 @@ impl Ui {
                     Ok((db, key))
                 })
                 .await;
-                ui2.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
+                ui2.status.set_text(&strings::plain("KPRes.Ready", "Ready."));
                 match result {
                     Ok(Ok((db, key))) => ui2.show_db(p, db, key),
-                    Ok(Err(kdbx::Error::WrongKey)) => ui2.ask_key(p, Some("Неверный мастер-пароль или ключевой файл.".into())),
-                    Ok(Err(e)) => ui2.error(&format!("Не удалось открыть базу данных.\n\n{}", russian_error(&e))),
-                    Err(_) => ui2.error("Внутренняя ошибка при открытии базы данных."),
+                    Ok(Err(kdbx::Error::WrongKey)) => ui2.ask_key(p, Some(tr("Wrong master password or key file.").into())),
+                    Ok(Err(e)) => ui2.error(&tr("Could not open the database.\n\n{error}").replace("{error}", &error_text(&e))),
+                    Err(_) => ui2.error(tr("Internal error while opening the database.")),
                 }
             });
         });
     }
 
     fn new_database(self: &Rc<Self>) {
-        let dlg = gtk::FileDialog::builder().title(strings::plain("KPRes.CreateNewDatabase", "Создать новую базу данных")).initial_name("База.kdbx").build();
+        let dlg = gtk::FileDialog::builder().title(strings::plain("KPRes.CreateNewDatabase", tr("Create New Database"))).initial_name(tr("Database.kdbx")).build();
         let ui = self.clone();
         dlg.save(Some(&self.win), gio::Cancellable::NONE, move |r| {
             let Some(path) = r.ok().and_then(|f| f.path()) else { return };
             let u = ui.clone();
-            keyform::show(ui.win.upcast_ref(), &strings::plain("KPRes.CreateMasterKey", "Создание мастер-ключа"), move |input| u.create_database(path.clone(), input));
+            keyform::show(ui.win.upcast_ref(), &strings::plain("KPRes.CreateMasterKey", "Create Master Key"), move |input| u.create_database(path.clone(), input));
         });
     }
 
     /// Write a new empty KDBX 4 database protected by `input`, then show it.
     fn create_database(self: &Rc<Self>, path: PathBuf, input: prompt::KeyInput) {
-        let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "База".into());
-        self.status.set_text("Создание базы данных...");
+        let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| tr("Database").into());
+        self.status.set_text(tr("Creating database..."));
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let p = path.clone();
@@ -675,21 +676,21 @@ impl Ui {
                 Ok((db, key))
             })
             .await;
-            ui.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
+            ui.status.set_text(&strings::plain("KPRes.Ready", "Ready."));
             match result {
                 Ok(Ok((db, key))) => ui.show_db(path, db, key),
-                Ok(Err(e)) => ui.error(&format!("Не удалось создать базу данных.\n\n{}", russian_error(&e))),
-                Err(_) => ui.error("Внутренняя ошибка при создании базы данных."),
+                Ok(Err(e)) => ui.error(&tr("Could not create the database.\n\n{error}").replace("{error}", &error_text(&e))),
+                Err(_) => ui.error(tr("Internal error while creating the database.")),
             }
         });
     }
 
     fn change_master_key(self: &Rc<Self>) {
         let ui = self.clone();
-        keyform::show(self.win.upcast_ref(), &strings::plain("MainForm.m_menuMain.m_menuFileChangeMasterKey", "Изменить мастер-ключ").trim_end_matches('.'), move |input| {
+        keyform::show(self.win.upcast_ref(), &strings::plain("MainForm.m_menuMain.m_menuFileChangeMasterKey", "Change Master Key").trim_end_matches('.'), move |input| {
             let key = match make_key(&input) {
                 Ok(k) => k,
-                Err(e) => return ui.error(&russian_error(&e)),
+                Err(e) => return ui.error(&error_text(&e)),
             };
             if let Some(o) = ui.open.borrow_mut().as_mut() {
                 o.key = key;
@@ -697,7 +698,7 @@ impl Ui {
                 o.dirty = true;
             }
             ui.update_title();
-            ui.status.set_text("Мастер-ключ изменён. Сохраните базу данных, чтобы изменение вступило в силу.");
+            ui.status.set_text(tr("The master key has been changed. Save the database to apply the change."));
         });
     }
 
@@ -705,7 +706,7 @@ impl Ui {
         self.close_db();
         *self.locked.borrow_mut() = None;
         if db.root_group().is_none() {
-            return self.error("В базе данных нет корневой группы.");
+            return self.error(tr("The database has no root group."));
         }
         let disk = disk_state(&path);
         {
@@ -777,7 +778,7 @@ impl Ui {
                 self.update_title();
             }
             Ok(None) => {} // nothing was changed
-            Err(e) => self.error(&russian_error(&e)),
+            Err(e) => self.error(&error_text(&e)),
         }
     }
 
@@ -799,7 +800,7 @@ impl Ui {
             (o.db.new_entry(), o.groups.iter().find(|g| g.uuid == group).map(|g| g.name.clone()).unwrap_or_default())
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Добавить запись"), entry, group_name, custom_icon: None, history: vec![], files: vec![], inherited_sequence: kdbx::autotype::DEFAULT_SEQUENCE.into() }, move |e, files| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Add Entry"), entry, group_name, custom_icon: None, history: vec![], files: vec![], inherited_sequence: kdbx::autotype::DEFAULT_SEQUENCE.into() }, move |e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
                 let uuid = db.add_entry(&g, &e, now)?;
@@ -827,7 +828,7 @@ impl Ui {
             (e, o.groups[gi].name.clone(), o.groups[gi].uuid.clone(), ci, h, files, inherited)
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", "Правка записи"), entry, group_name, custom_icon, history, files, inherited_sequence }, move |e, files| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", tr("Edit Entry")), entry, group_name, custom_icon, history, files, inherited_sequence }, move |e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
                 let changed = db.update_entry(&e, now)?;
@@ -843,7 +844,7 @@ impl Ui {
 
     fn duplicate_entry(self: &Rc<Self>) {
         let (Some(uuid), Some(group)) = (self.selected_entry_uuid(), self.selected_group_uuid()) else { return };
-        let suffix = format!(" - {}", strings::plain("KPRes.CopyOfItem", "Копия"));
+        let suffix = format!(" - {}", strings::plain("KPRes.CopyOfItem", "Copy"));
         self.edit(move |db, now| {
             let new = db.duplicate_entry(&uuid, now, &suffix)?;
             Ok(Some((Some(group), Some(new))))
@@ -854,10 +855,10 @@ impl Ui {
         let Some(uuid) = self.selected_entry_uuid() else { return };
         let Some(group) = self.selected_group_uuid() else { return };
         let ui = self.clone();
-        self.ask("Удалить выбранную запись?", "Если в базе включена корзина, запись переместится в неё. Из корзины запись удаляется окончательно.", &["Удалить", "Отмена"], move |i| {
+        self.ask(tr("Delete the selected entry?"), tr("If the recycle bin is enabled in the database, the entry moves there. Entries in the recycle bin are deleted permanently."), &[tr("Delete"), tr("Cancel")], move |i| {
             if i == 0 {
                 ui.edit(move |db, now| {
-                    db.delete_entry(&uuid, now, &strings::plain("KPRes.RecycleBin", "Корзина"))?;
+                    db.delete_entry(&uuid, now, &strings::plain("KPRes.RecycleBin", "Recycle Bin"))?;
                     Ok(Some((Some(group), None)))
                 });
             }
@@ -930,7 +931,7 @@ impl Ui {
     fn add_group(self: &Rc<Self>) {
         let Some(parent) = self.selected_group_uuid() else { return };
         let ui = self.clone();
-        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.AddGroup", "Добавить группу"), groupform::GroupData { name: String::new(), notes: String::new(), icon_id: 48 }, move |g| {
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.AddGroup", "Add Group"), groupform::GroupData { name: String::new(), notes: String::new(), icon_id: 48 }, move |g| {
             let parent = parent.clone();
             ui.edit(move |db, now| {
                 let u = db.add_group(&parent, &g.name, g.icon_id, &g.notes, now)?;
@@ -948,7 +949,7 @@ impl Ui {
         let ui = self.clone();
         let uuid = g.uuid.clone();
         let custom = g.custom_icon.clone();
-        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.EditGroup", "Правка группы"), groupform::GroupData { name: g.name, notes: g.notes, icon_id: g.icon_id }, move |d| {
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.EditGroup", "Edit Group"), groupform::GroupData { name: g.name, notes: g.notes, icon_id: g.icon_id }, move |d| {
             let (uuid, custom) = (uuid.clone(), custom.clone());
             ui.edit(move |db, now| {
                 // keep a custom icon unless a standard one was picked
@@ -962,10 +963,10 @@ impl Ui {
     fn delete_group(self: &Rc<Self>) {
         let Some(uuid) = self.selected_group_uuid() else { return };
         let ui = self.clone();
-        self.ask("Удалить выбранную группу со всем содержимым?", "Если в базе включена корзина, группа переместится в неё.", &["Удалить", "Отмена"], move |i| {
+        self.ask(tr("Delete the selected group with everything in it?"), tr("If the recycle bin is enabled in the database, the group moves there."), &[tr("Delete"), tr("Cancel")], move |i| {
             if i == 0 {
                 ui.edit(move |db, now| {
-                    db.delete_group(&uuid, now, &strings::plain("KPRes.RecycleBin", "Корзина"))?;
+                    db.delete_group(&uuid, now, &strings::plain("KPRes.RecycleBin", "Recycle Bin"))?;
                     Ok(Some((None, None)))
                 });
             }
@@ -984,7 +985,7 @@ impl Ui {
             return then();
         }
         let ui = self.clone();
-        self.ask(&strings::plain("KPRes.FileSaveQ", "Сохранить базу данных?"), &strings::plain("KPRes.FileSaveQClosing", "В базе данных есть несохранённые изменения."), &["Сохранить", "Не сохранять", "Отмена"], move |i| match i {
+        self.ask(&strings::plain("KPRes.FileSaveQ", "Save the database?"), &strings::plain("KPRes.FileSaveQClosing", "The database has unsaved changes."), &[tr("Save"), tr("Don't Save"), tr("Cancel")], move |i| match i {
             0 => ui.save(Some(Box::new(then))),
             1 => then(),
             _ => {}
@@ -999,7 +1000,7 @@ impl Ui {
         // The file may sit in a synchronised folder: do not overwrite changes made elsewhere unnoticed.
         if disk.is_some() && disk_state(&path) != disk {
             let ui = self.clone();
-            self.ask("Файл на диске был изменён после открытия.", "Возможно, его обновила синхронизация или другая программа. Если сохранить сейчас, те изменения будут потеряны (старая версия останется рядом в файле .bak).", &["Перезаписать", "Отмена"], move |i| {
+            self.ask(tr("The file on disk was changed after it was opened."), tr("It may have been updated by synchronization or another program. If you save now, those changes will be lost (the old version stays next to it in a .bak file)."), &[tr("Overwrite"), tr("Cancel")], move |i| {
                 if i == 0 {
                     ui.save_now(path, then);
                 }
@@ -1014,12 +1015,12 @@ impl Ui {
             Some(o) => (o.db.clone(), o.key.clone()),
             None => return,
         };
-        self.status.set_text("Сохранение...");
+        self.status.set_text(tr("Saving..."));
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let p = path.clone();
             let result = gio::spawn_blocking(move || db.save_to(&key, &p)).await;
-            ui.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
+            ui.status.set_text(&strings::plain("KPRes.Ready", "Ready."));
             match result {
                 Ok(Ok(())) => {
                     if let Some(o) = ui.open.borrow_mut().as_mut() {
@@ -1032,14 +1033,14 @@ impl Ui {
                         f();
                     }
                 }
-                Ok(Err(e)) => ui.error(&format!("Не удалось сохранить базу данных. Файл не изменён.\n\n{}", russian_error(&e))),
-                Err(_) => ui.error("Внутренняя ошибка при сохранении."),
+                Ok(Err(e)) => ui.error(&tr("Could not save the database. The file was not changed.\n\n{error}").replace("{error}", &error_text(&e))),
+                Err(_) => ui.error(tr("Internal error while saving.")),
             }
         });
     }
 
     fn save_as(self: &Rc<Self>) {
-        let dlg = gtk::FileDialog::builder().title(strings::plain("MainForm.m_menuMain.m_menuFileSaveAsLocal", "Сохранить в файле").trim_end_matches('.')).initial_name("database.kdbx").build();
+        let dlg = gtk::FileDialog::builder().title(strings::plain("MainForm.m_menuMain.m_menuFileSaveAsLocal", "Save As").trim_end_matches('.')).initial_name("database.kdbx").build();
         let ui = self.clone();
         dlg.save(Some(&self.win), gio::Cancellable::NONE, move |r| {
             if let Some(p) = r.ok().and_then(|f| f.path()) {
@@ -1057,7 +1058,7 @@ impl Ui {
         *self.results.borrow_mut() = None;
         self.quick.set_text("");
         self.clear_clipboard();
-        self.selected.set_text("0 записей");
+        self.selected.set_text(tr("0 entries"));
         self.update_title();
     }
 
@@ -1105,11 +1106,11 @@ impl Ui {
         item(&s1, "m_menuEntryCopyUserName");
         item(&s1, "m_menuEntryCopyPassword");
         // The menu bar shows these two inside a "URL" submenu; here they need the word in the label.
-        s1.append_item(&menu_item("Копировать одноразовый пароль", "copy-otp"));
-        s1.append_item(&menu_item("Открыть _URL", "m_menuEntryOpenUrl"));
-        s1.append_item(&menu_item("Копировать URL", "m_menuEntryCopyUrl"));
+        s1.append_item(&menu_item(tr("Copy One-Time Password"), "copy-otp"));
+        s1.append_item(&menu_item(tr("Open _URL"), "m_menuEntryOpenUrl"));
+        s1.append_item(&menu_item(tr("Copy URL"), "m_menuEntryCopyUrl"));
         s1.append_item(&menu_item(&menu_text("m_menuEntryPerformAutoType", true), "m_menuEntryPerformAutoType"));
-        s1.append(Some("Показать или скрыть пароли"), Some("win.toggle-passwords"));
+        s1.append(Some(tr("Show or hide passwords")), Some("win.toggle-passwords"));
         let s2 = gio::Menu::new();
         for n in ["m_menuEntryAdd", "m_menuEntryEdit", "m_menuEntryDuplicate", "m_menuEntryDelete", "m_menuEntryMoveToGroup"] {
             item(&s2, n);
@@ -1183,7 +1184,7 @@ impl Ui {
         let (Some(o), Some((gi, ei))) = (open.as_ref(), self.current_entry()) else { return };
         let e = &o.groups[gi].entries[ei];
 
-        let mut lines: Vec<(String, String)> = vec![(strings::plain("KPRes.Group", "Группа"), o.groups[gi].name.clone())];
+        let mut lines: Vec<(String, String)> = vec![(strings::plain("KPRes.Group", "Group"), o.groups[gi].name.clone())];
         for (key, fallback) in E_COLS.iter().take(4) {
             let v = if *key == "Password" && !self.show_passwords.get() { "********".to_string() } else { e.field(key).to_string() };
             lines.push((strings::plain(&format!("KPRes.{key}"), fallback), v));
@@ -1192,15 +1193,15 @@ impl Ui {
             lines.push((f.key.clone(), if f.protected && !self.show_passwords.get() { "********".into() } else { f.value.clone() }));
         }
         if !e.tags.is_empty() {
-            lines.push((strings::plain("KPRes.Tags", "Теги"), e.tags.join(", ")));
+            lines.push((strings::plain("KPRes.Tags", "Tags"), e.tags.join(", ")));
         }
         if !e.attachments.is_empty() {
-            lines.push((strings::plain("KPRes.Attachments", "Прикреплённые файлы"), e.attachments.join(", ")));
+            lines.push((strings::plain("KPRes.Attachments", "Attachments"), e.attachments.join(", ")));
         }
-        lines.push((strings::plain("KPRes.CreationTime", "Создано"), fmt_time(e.created)));
-        lines.push((strings::plain("KPRes.LastModificationTime", "Изменено"), fmt_time(e.modified)));
-        lines.push((strings::plain("KPRes.ExpiryTime", "Окончание"), if e.expires { fmt_time(e.expiry) } else { "Никогда".into() }));
-        lines.push((strings::plain("KPRes.Notes", "Заметки"), e.field("Notes").to_string()));
+        lines.push((strings::plain("KPRes.CreationTime", "Created"), fmt_time(e.created)));
+        lines.push((strings::plain("KPRes.LastModificationTime", "Modified"), fmt_time(e.modified)));
+        lines.push((strings::plain("KPRes.ExpiryTime", "Expires"), if e.expires { fmt_time(e.expiry) } else { tr("Never").into() }));
+        lines.push((strings::plain("KPRes.Notes", "Notes"), e.field("Notes").to_string()));
         for (k, v) in lines {
             let mut end = self.details.end_iter();
             self.details.insert_with_tags_by_name(&mut end, &format!("{k}: "), &["bold"]);
@@ -1226,7 +1227,7 @@ impl Ui {
         let seq = self.open.borrow().as_ref().map(|o| o.db.autotype_sequence(&entry));
         match seq {
             Some(Ok(seq)) => self.type_entry(&entry, &seq, true),
-            Some(Err(m)) => autotype::report(self.win.upcast_ref(), &m),
+            Some(Err(m)) => autotype::report(self.win.upcast_ref(), &strings::tr_msg(&m)),
             None => {}
         }
     }
@@ -1246,7 +1247,7 @@ impl Ui {
             let last = self.settings.borrow().last_file.clone().filter(|p| p.exists());
             match locked.or(last) {
                 Some(path) => self.ask_key(path, None),
-                None => self.status.set_text("Откройте базу данных: после этого автонабор выполнится."),
+                None => self.status.set_text(tr("Open a database: auto-type will run after that.")),
             }
             return;
         }
@@ -1278,14 +1279,14 @@ impl Ui {
         let now = glib::real_time() / 1_000_000;
         let actions = match kdbx::autotype::compile(seq, entry, now) {
             Ok(a) => a,
-            Err(m) => return autotype::report(self.win.upcast_ref(), &m),
+            Err(m) => return autotype::report(self.win.upcast_ref(), &strings::tr_msg(&m)),
         };
         let bad = autotype::untypeable(&WidgetExt::display(&self.win), &actions);
         if !bad.is_empty() {
             let list: String = bad.iter().map(|c| format!("«{c}» ")).collect();
             return autotype::report(
                 self.win.upcast_ref(),
-                &format!("В текущей раскладке клавиатуры нет символов: {list}\nGNOME может нажимать только клавиши активной раскладки. Переключите раскладку (например, на английскую) и повторите."),
+                &tr("The current keyboard layout has no keys for: {list}\nGNOME can only press keys of the active layout. Switch the layout (for example, to English) and try again.").replace("{list}", &list),
             );
         }
         let ui = self.clone();
@@ -1297,7 +1298,7 @@ impl Ui {
             };
             let typer = match typer {
                 Ok(t) => t,
-                Err(e) => return autotype::report(&win, &format!("Нет связи с системным порталом: {e}")),
+                Err(e) => return autotype::report(&win, &tr("No connection to the system portal: {e}").replace("{e}", &e.to_string())),
             };
             *ui.typer.borrow_mut() = Some(typer.clone());
             let token = ui.settings.borrow().autotype_token.clone();
@@ -1318,7 +1319,7 @@ impl Ui {
             glib::timeout_future(std::time::Duration::from_millis(if minimize { 500 } else { 700 })).await;
             if let Err(e) = typer.type_actions(&actions).await {
                 typer.reset();
-                autotype::report(&win, &format!("Набор прерван: {e}"));
+                autotype::report(&win, &tr("Typing was interrupted: {e}").replace("{e}", &e.to_string()));
             }
         });
     }
@@ -1331,11 +1332,11 @@ impl Ui {
             open.as_ref().and_then(|o| kdbx::otp::Totp::from_entry(&o.groups[gi].entries[ei]))
         };
         let Some(t) = totp else {
-            return self.status.set_text("У этой записи не настроен одноразовый пароль (Правка записи → Дополнительно).");
+            return self.status.set_text(tr("This entry has no one-time password (Edit Entry → Advanced)."));
         };
         let now = glib::real_time() / 1_000_000;
         if self.copy_value(t.code(now), true) {
-            self.status.set_text(&format!("Одноразовый пароль скопирован, он действует ещё {} с.", t.seconds_left(now)));
+            self.status.set_text(&tr("One-time password copied. It is valid for {seconds} more s.").replace("{seconds}", &t.seconds_left(now).to_string()));
         }
     }
 
@@ -1361,13 +1362,13 @@ impl Ui {
         let n = self.clip_gen.get() + 1;
         self.clip_gen.set(n);
         let clear_after = self.settings.borrow().clip_secs;
-        self.status.set_text(&format!("{} Буфер будет очищен через {clear_after} с.", strings::plain("KPRes.ClipboardDataCopied", "Данные скопированы в буфер обмена.")));
+        self.status.set_text(&tr("{message} The clipboard will be cleared in {seconds} s.").replace("{message}", &strings::plain("KPRes.ClipboardDataCopied", "Data copied to the clipboard.")).replace("{seconds}", &clear_after.to_string()));
         let ui = Rc::downgrade(self);
         glib::timeout_add_seconds_local_once(clear_after, move || {
             if let Some(ui) = ui.upgrade() {
                 if ui.clip_gen.get() == n {
                     ui.clear_clipboard();
-                    ui.status.set_text(&strings::plain("KPRes.Ready", "Готов."));
+                    ui.status.set_text(&strings::plain("KPRes.Ready", "Ready."));
                 }
             }
         });
@@ -1404,7 +1405,7 @@ impl Ui {
             self.confirm_discard(move || {
                 ui.close_db();
                 *ui.locked.borrow_mut() = Some(path.clone());
-                ui.status.set_text(&strings::plain("KPRes.Locked", "Заблокировано"));
+                ui.status.set_text(&strings::plain("KPRes.Locked", "Locked"));
                 ui.update_title();
                 ui.ask_key(path, None);
             });
@@ -1454,7 +1455,7 @@ impl Ui {
             }
             if ui.dirty() {
                 // Locking would need a "save?" question nobody is there to answer; never drop or overwrite data silently.
-                ui.status.set_text("Автоблокировка отложена: есть несохранённые изменения.");
+                ui.status.set_text(tr("Auto-lock postponed: there are unsaved changes."));
                 return glib::ControlFlow::Continue;
             }
             ui.toggle_lock();
@@ -1498,11 +1499,11 @@ impl Ui {
         self.group_view.selection().unselect_all();
         *self.results.borrow_mut() = Some(found);
         self.fill_entries();
-        self.status.set_text(&format!("Найдено записей: {n}"));
+        self.status.set_text(&tr("Entries found: {n}").replace("{n}", &n.to_string()));
     }
 
     fn error(&self, text: &str) {
-        gtk::AlertDialog::builder().message(strings::plain("KPRes.Error", "Ошибка")).detail(text).build().show(Some(&self.win));
+        gtk::AlertDialog::builder().message(strings::plain("KPRes.Error", "Error")).detail(text).build().show(Some(&self.win));
     }
 
     fn about(&self) {
@@ -1511,16 +1512,16 @@ impl Ui {
             .modal(true)
             .program_name(APP_NAME)
             .version(env!("CARGO_PKG_VERSION"))
-            .comments("Менеджер паролей для Linux в стиле KeePass 2. Открывает базы .kdbx (KDBX 3.1 и 4.x).")
+            .comments(tr("A KeePass 2 style password manager for Linux. Opens .kdbx databases (KDBX 3.1 and 4.x)."))
             .license_type(gtk::License::Gpl20)
-            .copyright("Интерфейс и формат файла основаны на KeePass 2, автор Dominik Reichl.")
+            .copyright(tr("The interface and file format are based on KeePass 2 by Dominik Reichl."))
             .build();
         d.present();
     }
 }
 
 fn count_text(selected: usize, total: usize) -> String {
-    format!("{selected} из {total} выбрано")
+    tr("{selected} of {total} selected").replace("{selected}", &selected.to_string()).replace("{total}", &total.to_string())
 }
 
 fn fmt_time(t: Option<i64>) -> String {
@@ -1530,12 +1531,12 @@ fn fmt_time(t: Option<i64>) -> String {
         .unwrap_or_default()
 }
 
-fn russian_error(e: &kdbx::Error) -> String {
+fn error_text(e: &kdbx::Error) -> String {
     match e {
-        kdbx::Error::Io(e) => format!("Ошибка файла: {e}"),
-        kdbx::Error::Format(s) => format!("Файл повреждён или имеет неизвестный формат ({s})."),
-        kdbx::Error::WrongKey => "Неверный мастер-пароль или ключевой файл.".into(),
-        kdbx::Error::Unsupported(s) => format!("Пока не поддерживается: {s}."),
+        kdbx::Error::Io(e) => tr("File error: {e}").replace("{e}", &e.to_string()),
+        kdbx::Error::Format(s) => tr("The file is damaged or has an unknown format ({s}).").replace("{s}", s),
+        kdbx::Error::WrongKey => tr("Wrong master password or key file.").into(),
+        kdbx::Error::Unsupported(s) => tr("Not supported yet: {s}.").replace("{s}", s),
     }
 }
 

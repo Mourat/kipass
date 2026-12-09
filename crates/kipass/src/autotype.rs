@@ -1,6 +1,7 @@
 //! Auto-type on Wayland through the desktop's RemoteDesktop portal: the desktop asks the user
 //! once whether KiPass may control the keyboard, then KiPass sends key presses.
 
+use crate::strings::tr;
 use gtk4::{self as gtk, gdk, gio, glib, glib::translate::FromGlib, prelude::*};
 use kdbx::autotype::Action;
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::Duration};
@@ -59,11 +60,11 @@ impl Typer {
         self.conn
             .call_future(Some(BUS), PATH, RD, method, Some(&glib::Variant::tuple_from_iter(args)), None, gio::DBusCallFlags::NONE, -1)
             .await
-            .map_err(|e| format!("Системная служба порталов (xdg-desktop-portal) не ответила. Автонабор работает в обычном сеансе GNOME.\n\nПодробности: {}", e.message()))?;
+            .map_err(|e| tr("The system portal service (xdg-desktop-portal) did not answer. Auto-type works in a normal GNOME session.\n\nDetails: {details}").replace("{details}", e.message()))?;
         match rx.await {
             Ok((0, results)) => Ok(results),
-            Ok((1, _)) => Err("Вы отказали KiPass в управлении клавиатурой.".into()),
-            _ => Err(format!("Система отклонила запрос ({method}).")),
+            Ok((1, _)) => Err(tr("You refused KiPass control of the keyboard.").into()),
+            _ => Err(tr("The system rejected the request ({method}).").replace("{method}", &method.to_string())),
         }
     }
 
@@ -86,7 +87,7 @@ impl Typer {
         self.request("SelectDevices", vec![opath(&session)?], o).await?;
         let r = self.request("Start", vec![opath(&session)?, "".to_variant()], Dict::new()).await?;
         if r.get("devices").and_then(|v| v.get::<u32>()).unwrap_or(0) & KEYBOARD == 0 {
-            return Err("Клавиатура не разрешена.".into());
+            return Err(tr("Keyboard access was not allowed.").into());
         }
         // The desktop may end the session (for example from its "remote control" indicator).
         let slot = self.session.clone();
@@ -165,5 +166,5 @@ pub fn focused_window_title() -> Option<String> {
 /// Show the window again after typing failed, with the reason.
 pub fn report(win: &gtk::Window, text: &str) {
     win.present();
-    gtk::AlertDialog::builder().message("Автонабор не выполнен").detail(text).build().show(Some(win));
+    gtk::AlertDialog::builder().message(tr("Auto-type failed")).detail(text).build().show(Some(win));
 }

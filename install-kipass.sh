@@ -34,6 +34,21 @@ subprocess.run(["gsettings", "set", schema, key, str(items)], check=True)
 PY
 }
 
+# Messages follow the system language: Russian, French, or English for anything else.
+case "${LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in
+    ru*) UI=ru ;;
+    fr*) UI=fr ;;
+    *) UI=en ;;
+esac
+# say "English" "Russian" "French"
+say() {
+    case "$UI" in
+        ru) printf '%s\n' "$2" ;;
+        fr) printf '%s\n' "$3" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
 have_gnome() {
     command -v gsettings >/dev/null && command -v python3 >/dev/null && gsettings list-schemas | grep -qx "$KEYS"
 }
@@ -46,7 +61,9 @@ if [ "${1:-}" = "--remove" ]; then
         for k in name command binding; do gsettings reset "$KB" "$k"; done
         gs_list remove org.gnome.shell enabled-extensions "$EXT_UUID"
     fi
-    echo "KiPass удалён. Ваши базы данных и настройки (~/.config/kipass) не тронуты."
+    say "KiPass has been removed. Your databases and settings (~/.config/kipass) were not touched." \
+        "KiPass удалён. Ваши базы данных и настройки (~/.config/kipass) не тронуты." \
+        "KiPass a été supprimé. Vos bases de données et réglages (~/.config/kipass) n'ont pas été modifiés."
     exit 0
 fi
 
@@ -54,8 +71,12 @@ fi
 DIR=$(cd "$(dirname "$0")" && pwd)
 SRC=$(ls -t "$DIR"/kipass-linux-x86_64* 2>/dev/null | head -n 1 || true)
 if [ -z "$SRC" ]; then
-    echo "Не найден файл kipass-linux-x86_64 рядом с этим скриптом ($DIR)."
-    echo "Скачайте его в ту же папку и запустите снова."
+    say "The file kipass-linux-x86_64 was not found next to this script ($DIR)." \
+        "Не найден файл kipass-linux-x86_64 рядом с этим скриптом ($DIR)." \
+        "Le fichier kipass-linux-x86_64 est introuvable à côté de ce script ($DIR)."
+    say "Download it into the same folder and run this script again." \
+        "Скачайте его в ту же папку и запустите снова." \
+        "Téléchargez-le dans le même dossier et relancez ce script."
     exit 1
 fi
 
@@ -68,7 +89,9 @@ cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=KiPass
-Comment=Менеджер паролей в стиле KeePass 2
+Comment=Password manager in the style of KeePass 2
+Comment[ru]=Менеджер паролей в стиле KeePass 2
+Comment[fr]=Gestionnaire de mots de passe dans le style de KeePass 2
 Exec="$BIN" %f
 Icon=dialog-password
 Terminal=false
@@ -78,12 +101,12 @@ StartupWMClass=org.kipass.KiPass
 EOF
 command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$DESKTOP")" 2>/dev/null || true
 
-echo "Готово: KiPass установлен ($BIN)."
+say "Done: KiPass is installed ($BIN)." "Готово: KiPass установлен ($BIN)." "Terminé : KiPass est installé ($BIN)."
 
 if have_gnome; then
     # Global auto-type shortcut; a shortcut the user changed is kept on reinstall.
     gs_list add "$KEYS" custom-keybindings "$KB_PATH"
-    gsettings set "$KB" name "KiPass: автонабор"
+    gsettings set "$KB" name "$(say "KiPass: auto-type" "KiPass: автонабор" "KiPass : saisie automatique")"
     # GVariant string literal: double quotes outside, shell quotes for the path inside.
     gsettings set "$KB" command "\"'$BIN' --auto-type\""
     if [ "$(gsettings get "$KB" binding)" = "''" ]; then
@@ -130,28 +153,47 @@ EOF
     NEED_RELOGIN=1
 
     echo
-    echo "Глобальный автонабор: в любом окне нажмите Ctrl+Alt+A — KiPass введёт подходящую запись."
-    echo "Клавишу можно сменить: Настройки → Клавиатура → Сочетания клавиш → Дополнительные сочетания."
+    say "Global auto-type: press Ctrl+Alt+A in any window and KiPass types the matching entry." \
+        "Глобальный автонабор: в любом окне нажмите Ctrl+Alt+A — KiPass введёт подходящую запись." \
+        "Saisie automatique globale : appuyez sur Ctrl+Alt+A dans n'importe quelle fenêtre, KiPass saisit l'entrée correspondante."
+    say "To change the key: Settings → Keyboard → Keyboard Shortcuts → Custom Shortcuts." \
+        "Клавишу можно сменить: Настройки → Клавиатура → Сочетания клавиш → Дополнительные сочетания." \
+        "Pour changer la touche : Paramètres → Clavier → Raccourcis clavier → Raccourcis personnalisés."
     if [ "$(gsettings get org.gnome.shell disable-user-extensions 2>/dev/null)" = "true" ]; then
-        echo "Расширения в GNOME сейчас выключены. Включите их в приложении «Расширения»."
+        say "GNOME extensions are turned off now. Turn them on in the Extensions app." \
+            "Расширения в GNOME сейчас выключены. Включите их в приложении «Расширения»." \
+            "Les extensions GNOME sont désactivées. Activez-les dans l'application Extensions."
     fi
 fi
 
 if ! ldconfig -p 2>/dev/null | grep -q 'libgtk-4\.so\.1'; then
     echo
-    echo "Не хватает библиотеки GTK 4. Установите её командой:"
+    say "The GTK 4 library is missing. Install it with this command:" \
+        "Не хватает библиотеки GTK 4. Установите её командой:" \
+        "La bibliothèque GTK 4 manque. Installez-la avec cette commande :"
     echo "    sudo apt install libgtk-4-1"
 fi
-echo "Запускайте KiPass из меню приложений (кнопка «Приложения», поиск «KiPass»)."
+say "Start KiPass from the applications menu (search for \"KiPass\")." \
+    "Запускайте KiPass из меню приложений (кнопка «Приложения», поиск «KiPass»)." \
+    "Lancez KiPass depuis le menu des applications (recherchez « KiPass »)."
 
 # GNOME loads new extensions only at login; make this impossible to miss.
 if [ "${NEED_RELOGIN:-}" = 1 ]; then
     if [ -t 1 ]; then ON=$(printf '\033[1;91m'); OFF=$(printf '\033[0m'); else ON=; OFF=; fi
     LINE="════════════════════════════════════════════════════════"
     printf '\n%s%s\n\n' "$ON" "$LINE"
-    printf '   ВАЖНО:  ВЫЙДИТЕ ИЗ СИСТЕМЫ И ВОЙДИТЕ СНОВА!\n\n'
-    printf '   Меню в правом верхнем углу → кнопка питания → «Выйти».\n'
-    printf '   Без этого горячая клавиша Ctrl+Alt+A не узнает,\n'
-    printf '   в каком окне вы находитесь.\n'
+    say "   IMPORTANT:  LOG OUT AND LOG IN AGAIN!" \
+        "   ВАЖНО:  ВЫЙДИТЕ ИЗ СИСТЕМЫ И ВОЙДИТЕ СНОВА!" \
+        "   IMPORTANT :  DÉCONNECTEZ-VOUS PUIS RECONNECTEZ-VOUS !"
+    echo
+    say "   Menu in the top right corner → power button → Log Out." \
+        "   Меню в правом верхнем углу → кнопка питания → «Выйти»." \
+        "   Menu en haut à droite → bouton d'alimentation → Se déconnecter."
+    say "   Without this, the Ctrl+Alt+A hotkey cannot tell" \
+        "   Без этого горячая клавиша Ctrl+Alt+A не узнает," \
+        "   Sans cela, le raccourci Ctrl+Alt+A ne peut pas savoir"
+    say "   which window you are in." \
+        "   в каком окне вы находитесь." \
+        "   dans quelle fenêtre vous êtes."
     printf '\n%s%s\n' "$LINE" "$OFF"
 fi

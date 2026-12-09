@@ -1,11 +1,12 @@
 //! Pick a target group ("Move to group"), showing the main window's group tree.
 
+use crate::strings::tr;
 use crate::strings;
 use gtk4::{self as gtk, prelude::*};
 
 /// `model` is the main group tree (icon, name, group index); `on_pick` gets the group index.
 pub fn show(parent: &gtk::Window, model: &gtk::TreeStore, on_pick: impl Fn(u32) + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("KPRes.SelectGroup", "Выбор группы")).default_width(320).default_height(380).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("KPRes.SelectGroup", tr("Select Group"))).default_width(320).default_height(380).build();
     let view = gtk::TreeView::with_model(model);
     view.set_headers_visible(false);
     let col = gtk::TreeViewColumn::new();
@@ -20,7 +21,7 @@ pub fn show(parent: &gtk::Window, model: &gtk::TreeStore, on_pick: impl Fn(u32) 
     let scroll = gtk::ScrolledWindow::builder().child(&view).vexpand(true).has_frame(true).build();
     let ok = gtk::Button::with_label("OK");
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label("Отмена");
+    let cancel = gtk::Button::with_label(tr("Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     buttons.append(&ok);

@@ -1,14 +1,15 @@
 //! Time-based one-time password settings of an entry (stored as KeePass `TimeOtp-*` fields).
 
+use crate::strings::tr;
 use gtk4::{self as gtk, glib, prelude::*};
 use kdbx::otp::{Algo, Totp};
 
 /// `on_ok` gets the new settings, or `None` to remove them.
 pub fn show(parent: &gtk::Window, cur: Option<Totp>, on_ok: impl Fn(Option<Totp>) + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title("Одноразовый пароль (TOTP)").build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title(tr("One-Time Password (TOTP)")).build();
     let grid = gtk::Grid::builder().row_spacing(8).column_spacing(10).margin_top(14).margin_bottom(14).margin_start(14).margin_end(14).build();
     let hint = gtk::Label::builder()
-        .label("Вставьте секретный ключ, который сайт показывает при включении двухфакторного входа (обычно рядом с QR-кодом), или ссылку otpauth://.")
+        .label(tr("Paste the secret key that the site shows when you turn on two-factor sign-in (usually next to the QR code), or an otpauth:// link."))
         .wrap(true)
         .max_width_chars(52)
         .xalign(0.0)
@@ -30,11 +31,11 @@ pub fn show(parent: &gtk::Window, cur: Option<Totp>, on_ok: impl Fn(Option<Totp>
     });
     let preview = gtk::Label::builder().xalign(0.0).selectable(true).build();
     let rows: [(&str, gtk::Widget); 5] = [
-        ("Секретный ключ:", secret.clone().upcast()),
-        ("Цифр в коде:", digits.clone().upcast()),
-        ("Период (сек):", period.clone().upcast()),
-        ("Алгоритм:", algo.clone().upcast()),
-        ("Текущий код:", preview.clone().upcast()),
+        (tr("Secret key:"), secret.clone().upcast()),
+        (tr("Digits:"), digits.clone().upcast()),
+        (tr("Period (s):"), period.clone().upcast()),
+        (tr("Algorithm:"), algo.clone().upcast()),
+        (tr("Current code:"), preview.clone().upcast()),
     ];
     for (i, (l, w)) in rows.into_iter().enumerate() {
         grid.attach(&gtk::Label::builder().label(l).xalign(0.0).build(), 0, i as i32 + 1, 1, 1);
@@ -62,7 +63,7 @@ pub fn show(parent: &gtk::Window, cur: Option<Totp>, on_ok: impl Fn(Option<Totp>
         move || {
             let now = glib::real_time() / 1_000_000;
             preview.set_text(&match read() {
-                Some(t) => format!("{}  (ещё {} с)", t.code(now), t.seconds_left(now)),
+                Some(t) => tr("{code}  ({seconds} s left)").replace("{code}", &t.code(now)).replace("{seconds}", &t.seconds_left(now).to_string()),
                 None => "—".into(),
             });
         }
@@ -94,9 +95,9 @@ pub fn show(parent: &gtk::Window, cur: Option<Totp>, on_ok: impl Fn(Option<Totp>
     grid.attach(&err, 0, 6, 2, 1);
     let ok = gtk::Button::with_label("OK");
     ok.add_css_class("suggested-action");
-    let remove = gtk::Button::with_label("Убрать");
+    let remove = gtk::Button::with_label(tr("Remove"));
     remove.set_sensitive(cur.is_some());
-    let cancel = gtk::Button::with_label("Отмена");
+    let cancel = gtk::Button::with_label(tr("Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     for b in [&remove, &ok, &cancel] {
@@ -124,7 +125,7 @@ pub fn show(parent: &gtk::Window, cur: Option<Totp>, on_ok: impl Fn(Option<Totp>
                 on_ok(Some(t));
                 win.close();
             }
-            None => err.set_text("Ключ не распознан: нужны буквы A–Z и цифры 2–7 или ссылка otpauth://."),
+            None => err.set_text(tr("Key not recognized: use letters A–Z and digits 2–7, or an otpauth:// link.")),
         });
     }
     win.present();

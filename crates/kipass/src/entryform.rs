@@ -1,5 +1,6 @@
 //! Add or edit an entry (KeePass `PwEntryForm`).
 
+use crate::strings::tr;
 use crate::{genwin, iconpick, otpform, strings};
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use kdbx::{Entry, Field};
@@ -24,7 +25,7 @@ pub struct Args {
 /// Attachments after editing: name and new data, or `None` for a file kept unchanged.
 pub type Files = Vec<(String, Option<Vec<u8>>)>;
 
-fn tr(key: &str, fallback: &str) -> String {
+fn kp(key: &str, fallback: &str) -> String {
     strings::mnemonic(&format!("PwEntryForm.{key}"), fallback)
 }
 
@@ -115,7 +116,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         hide.bind_property("active", e, "visibility").transform_to(|_, a: bool| Some(!a)).sync_create().build();
     }
     let gen = gtk::Button::with_label("⚙");
-    gen.set_tooltip_text(Some(&strings::plain("MainForm.m_menuMain.m_menuToolsPwGenerator", "Создать пароль...").trim_end_matches('.').to_string()));
+    gen.set_tooltip_text(Some(&strings::plain("MainForm.m_menuMain.m_menuToolsPwGenerator", "Generate Password...").trim_end_matches('.').to_string()));
     let quality = gtk::LevelBar::for_interval(0.0, 128.0);
     quality.set_hexpand(true);
     let qlabel = gtk::Label::new(None);
@@ -124,7 +125,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         move |p: &str| {
             let bits = quality_bits(p);
             quality.set_value(bits.min(128.0));
-            qlabel.set_text(&format!("{:.0} бит, {} зн.", bits, p.chars().count()));
+            qlabel.set_text(&tr("{bits} bits, {chars} chars").replace("{bits}", &format!("{bits:.0}")).replace("{chars}", &p.chars().count().to_string()));
         }
     };
     update_quality(&pass.text());
@@ -143,40 +144,40 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         });
     }
 
-    let l = label(&tr("m_lblTitle", "_Название:"));
+    let l = label(&kp("m_lblTitle", tr("_Title:")));
     l.set_mnemonic_widget(Some(&title));
     grid.attach(&l, 0, 0, 1, 1);
     grid.attach(&title, 1, 0, 2, 1);
     grid.attach(&icon_btn, 3, 0, 1, 1);
-    let l = label(&tr("m_lblUserName", "_Логин:"));
+    let l = label(&kp("m_lblUserName", tr("_User name:")));
     l.set_mnemonic_widget(Some(&user));
     grid.attach(&l, 0, 1, 1, 1);
     grid.attach(&user, 1, 1, 3, 1);
-    let l = label(&tr("m_lblPassword", "_Пароль:"));
+    let l = label(&kp("m_lblPassword", tr("_Password:")));
     l.set_mnemonic_widget(Some(&pass));
     grid.attach(&l, 0, 2, 1, 1);
     grid.attach(&pass, 1, 2, 1, 1);
     grid.attach(&hide, 2, 2, 1, 1);
     grid.attach(&gen, 3, 2, 1, 1);
-    let l = label(&tr("m_lblPasswordRepeat", "По_втор пароля:"));
+    let l = label(&kp("m_lblPasswordRepeat", tr("_Repeat:")));
     l.set_mnemonic_widget(Some(&repeat));
     grid.attach(&l, 0, 3, 1, 1);
     grid.attach(&repeat, 1, 3, 3, 1);
-    grid.attach(&label(&tr("m_lblQuality", "Качество:")), 0, 4, 1, 1);
+    grid.attach(&label(&kp("m_lblQuality", tr("Quality:"))), 0, 4, 1, 1);
     let q = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     q.append(&quality);
     q.append(&qlabel);
     grid.attach(&q, 1, 4, 3, 1);
-    let l = label(&tr("m_lblUrl", "URL-_ссылка:"));
+    let l = label(&kp("m_lblUrl", tr("U_RL:")));
     l.set_mnemonic_widget(Some(&url));
     grid.attach(&l, 0, 5, 1, 1);
     grid.attach(&url, 1, 5, 3, 1);
-    let l = label(&tr("m_lblNotes", "_Заметки:"));
+    let l = label(&kp("m_lblNotes", tr("_Notes:")));
     l.set_mnemonic_widget(Some(&notes));
     l.set_valign(gtk::Align::Start);
     grid.attach(&l, 0, 6, 1, 1);
     grid.attach(&notes_scroll, 1, 6, 3, 1);
-    let expires = gtk::CheckButton::with_mnemonic(&tr("m_cbExpires", "_Истекает:"));
+    let expires = gtk::CheckButton::with_mnemonic(&kp("m_cbExpires", tr("_Expires:")));
     expires.set_active(orig.expires);
     let expiry = gtk::Entry::builder().text(fmt_local(orig.expiry.unwrap_or_else(|| glib::real_time() / 1_000_000 + 365 * 86_400))).width_chars(20).sensitive(orig.expires).build();
     expires.bind_property("active", &expiry, "sensitive").sync_create().build();
@@ -185,7 +186,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     let err = gtk::Label::builder().xalign(0.0).wrap(true).build();
     err.add_css_class("error");
     grid.attach(&err, 0, 8, 4, 1);
-    notebook.append_page(&grid, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabEntry", "Общие")))));
+    notebook.append_page(&grid, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabEntry", "General")))));
 
     {
         let (win, icon_id, custom_icon, icon_btn) = (win.clone(), icon_id.clone(), custom_icon.clone(), icon_btn.clone());
@@ -213,7 +214,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     };
     refill();
     let sview = gtk::TreeView::with_model(&strings_store);
-    for (i, t) in [(0, "Имя"), (1, "Значение")] {
+    for (i, t) in [(0, tr("Name")), (1, tr("Value"))] {
         let c = gtk::TreeViewColumn::new();
         c.set_title(t);
         c.set_resizable(true);
@@ -225,11 +226,11 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         sview.append_column(&c);
     }
     let sscroll = gtk::ScrolledWindow::builder().child(&sview).vexpand(true).has_frame(true).build();
-    let add = gtk::Button::with_mnemonic(&tr("m_btnStrAdd", "_Добавить"));
-    let edit = gtk::Button::with_mnemonic(&tr("m_btnStrEdit", "_Изменить"));
-    let del = gtk::Button::with_mnemonic(&tr("m_btnStrDelete", "_Удалить"));
+    let add = gtk::Button::with_mnemonic(&kp("m_btnStrAdd", tr("_Add")));
+    let edit = gtk::Button::with_mnemonic(&kp("m_btnStrEdit", tr("_Edit")));
+    let del = gtk::Button::with_mnemonic(&kp("m_btnStrDelete", tr("_Delete")));
     let sbtn = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let otp = gtk::Button::with_label("Одноразовый пароль...");
+    let otp = gtk::Button::with_label(tr("One-Time Password..."));
     for b in [&add, &edit, &del, &otp] {
         sbtn.append(b);
     }
@@ -254,10 +255,10 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     for set in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
         set(adv.upcast_ref(), 12);
     }
-    adv.append(&label(&strings::plain("PwEntryForm.m_grpStringFields", "Строковые поля")));
+    adv.append(&label(&strings::plain("PwEntryForm.m_grpStringFields", "String fields")));
     adv.append(&sscroll);
     adv.append(&sbtn);
-    adv.append(&label(&strings::plain("PwEntryForm.m_grpAttachments", "Прикрепляемые файлы")));
+    adv.append(&label(&strings::plain("PwEntryForm.m_grpAttachments", "File attachments")));
     // (name, data, changed): files stay in memory until OK, as in KeePass.
     let files: Rc<RefCell<Vec<(String, Vec<u8>, bool)>>> = Rc::new(RefCell::new(args.files.iter().map(|(n, d)| (n.clone(), d.clone(), false)).collect()));
     let files_store = gtk::ListStore::new(&[String::static_type(), String::static_type()]);
@@ -272,7 +273,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     };
     refill_files();
     let fview = gtk::TreeView::with_model(&files_store);
-    for (i, t) in [(0, "Имя"), (1, "Размер")] {
+    for (i, t) in [(0, tr("Name")), (1, tr("Size"))] {
         let c = gtk::TreeViewColumn::new();
         c.set_title(t);
         c.set_expand(i == 0);
@@ -282,9 +283,9 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         fview.append_column(&c);
     }
     adv.append(&gtk::ScrolledWindow::builder().child(&fview).min_content_height(70).vexpand(true).has_frame(true).build());
-    let fadd = gtk::Button::with_mnemonic(&tr("m_btnBinAdd", "До_бавить"));
-    let fsave = gtk::Button::with_mnemonic(&tr("m_btnBinSave", "_Сохранить"));
-    let fdel = gtk::Button::with_mnemonic(&tr("m_btnBinDelete", "Уд_алить"));
+    let fadd = gtk::Button::with_mnemonic(&kp("m_btnBinAdd", tr("A_dd")));
+    let fsave = gtk::Button::with_mnemonic(&kp("m_btnBinSave", tr("_Save")));
+    let fdel = gtk::Button::with_mnemonic(&kp("m_btnBinDelete", tr("De_lete")));
     let fbtn = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     for b in [&fadd, &fsave, &fdel] {
         fbtn.append(b);
@@ -310,7 +311,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
                         drop(f);
                         refill();
                     }
-                    Err(e) => gtk::AlertDialog::builder().message("Не удалось прочитать файл").detail(e.to_string()).build().show(Some(&w)),
+                    Err(e) => gtk::AlertDialog::builder().message(tr("Could not read the file")).detail(e.to_string()).build().show(Some(&w)),
                 }
             });
         });
@@ -324,7 +325,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
             gtk::FileDialog::builder().initial_name(name.as_str()).build().save(Some(&win), gio::Cancellable::NONE, move |r| {
                 let Some(p) = r.ok().and_then(|f| f.path()) else { return };
                 if let Err(e) = std::fs::write(&p, &data) {
-                    gtk::AlertDialog::builder().message("Не удалось сохранить файл").detail(e.to_string()).build().show(Some(&w));
+                    gtk::AlertDialog::builder().message(tr("Could not save the file")).detail(e.to_string()).build().show(Some(&w));
                 }
             });
         });
@@ -338,7 +339,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
             }
         });
     }
-    notebook.append_page(&adv, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabAdvanced", "Дополнительно")))));
+    notebook.append_page(&adv, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabAdvanced", "Advanced")))));
 
     let selected_index = {
         let sview = sview.clone();
@@ -379,12 +380,12 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     // ---- Properties tab
     let props = gtk::Grid::builder().row_spacing(8).column_spacing(10).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
     let tags = gtk::Entry::builder().text(orig.tags.join("; ")).hexpand(true).build();
-    let l = label(&tr("m_lblTags", "_Теги:"));
+    let l = label(&kp("m_lblTags", tr("_Tags:")));
     l.set_mnemonic_widget(Some(&tags));
     props.attach(&l, 0, 0, 1, 1);
     props.attach(&tags, 1, 0, 2, 1);
     let color_row = |row: i32, key: &str, fallback: &str, value: &str| {
-        let cb = gtk::CheckButton::with_mnemonic(&tr(key, fallback));
+        let cb = gtk::CheckButton::with_mnemonic(&kp(key, fallback));
         let rgba = gdk::RGBA::parse(value).ok();
         cb.set_active(rgba.is_some());
         let btn = gtk::ColorDialogButton::new(Some(gtk::ColorDialog::new()));
@@ -394,32 +395,32 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         props.attach(&btn, 1, row, 1, 1);
         (cb, btn)
     };
-    let (fg_on, fg) = color_row(1, "m_cbCustomForegroundColor", "Свой основной _цвет:", &orig.fg_color);
-    let (bg_on, bg) = color_row(2, "m_cbCustomBackgroundColor", "Свой цвет _фона:", &orig.bg_color);
+    let (fg_on, fg) = color_row(1, "m_cbCustomForegroundColor", tr("Custom _foreground color:"), &orig.fg_color);
+    let (bg_on, bg) = color_row(2, "m_cbCustomBackgroundColor", tr("Custom _background color:"), &orig.bg_color);
     let ourl = gtk::Entry::builder().text(&orig.override_url).hexpand(true).build();
-    props.attach(&label(&tr("m_lblOverrideUrl", "_Переопределить URL-ссылку:")), 0, 3, 1, 1);
+    props.attach(&label(&kp("m_lblOverrideUrl", tr("_Override URL:"))), 0, 3, 1, 1);
     props.attach(&ourl, 1, 3, 2, 1);
     let info = |row: i32, caption: &str, value: String| {
         props.attach(&label(caption), 0, row, 1, 1);
         let v = gtk::Label::builder().xalign(0.0).label(value).selectable(true).build();
         props.attach(&v, 1, row, 2, 1);
     };
-    info(4, &strings::plain("PwEntryForm.m_lblCreated", "Создано:"), fmt_opt(orig.created));
-    info(5, &strings::plain("PwEntryForm.m_lblModified", "Изменено:"), fmt_opt(orig.modified));
-    info(6, &strings::plain("KPRes.LastAccessTime", "Доступ"), fmt_opt(orig.accessed));
+    info(4, &strings::plain("PwEntryForm.m_lblCreated", "Created:"), fmt_opt(orig.created));
+    info(5, &strings::plain("PwEntryForm.m_lblModified", "Modified:"), fmt_opt(orig.modified));
+    info(6, &strings::plain("KPRes.LastAccessTime", "Accessed"), fmt_opt(orig.accessed));
     info(7, &strings::plain("PwEntryForm.m_lblUuid", "UUID:"), orig.uuid.clone());
-    info(8, &strings::plain("KPRes.Group", "Группа"), args.group_name.clone());
-    notebook.append_page(&props, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabProperties", "Свойства")))));
+    info(8, &strings::plain("KPRes.Group", "Group"), args.group_name.clone());
+    notebook.append_page(&props, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabProperties", "Properties")))));
 
     // ---- Auto-Type tab
     let at = gtk::Box::new(gtk::Orientation::Vertical, 8);
     for set in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
         set(at.upcast_ref(), 12);
     }
-    let at_on = gtk::CheckButton::with_mnemonic(&tr("m_cbAutoTypeEnabled", "Разрешить _автонабор для этой записи"));
+    let at_on = gtk::CheckButton::with_mnemonic(&kp("m_cbAutoTypeEnabled", tr("Enable _auto-type for this entry")));
     at_on.set_active(orig.autotype_enabled);
-    let inherit = gtk::CheckButton::with_mnemonic(&tr("m_rbAutoTypeSeqInherit", "_Наследовать стандартную последовательность автонабора группы"));
-    let own = gtk::CheckButton::with_mnemonic(&tr("m_rbAutoTypeOverride", "Переопреде_лить стандартную последовательность автонабора:"));
+    let inherit = gtk::CheckButton::with_mnemonic(&kp("m_rbAutoTypeSeqInherit", tr("_Inherit default auto-type sequence from group")));
+    let own = gtk::CheckButton::with_mnemonic(&kp("m_rbAutoTypeOverride", tr("Override _default sequence:")));
     own.set_group(Some(&inherit));
     let seq = gtk::Entry::builder().text(&orig.autotype_sequence).placeholder_text(&args.inherited_sequence).margin_start(24).build();
     if orig.autotype_sequence.is_empty() {
@@ -431,13 +432,13 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     inherited_label.add_css_class("dim-label");
     own.bind_property("active", &seq, "sensitive").sync_create().build();
     let help = gtk::Label::builder()
-        .label("Команды: {USERNAME} {PASSWORD} {TITLE} {URL} {NOTES} {S:имя поля} {TIMEOTP} — значения полей; {TAB} {ENTER} {SPACE} {BS} {DEL} {UP} {DOWN} {LEFT} {RIGHT} {HOME} {END} {ESC} {F1}…{F16} — клавиши, {TAB 3} — три раза; {DELAY 500} — пауза 0,5 с; + Shift, ^ Ctrl, % Alt перед клавишей.")
+        .label(tr("Commands: {USERNAME} {PASSWORD} {TITLE} {URL} {NOTES} {S:field name} {TIMEOTP} — field values; {TAB} {ENTER} {SPACE} {BS} {DEL} {UP} {DOWN} {LEFT} {RIGHT} {HOME} {END} {ESC} {F1}…{F16} — keys, {TAB 3} — three times; {DELAY 500} — 0.5 s pause; + Shift, ^ Ctrl, % Alt before a key."))
         .wrap(true)
         .xalign(0.0)
         .build();
     help.add_css_class("dim-label");
     let note = gtk::Label::builder()
-        .label("Как пользоваться: выберите запись в KiPass и нажмите Ctrl+V. KiPass свернётся и наберёт данные в окне, которое было открыто перед ним. В первый раз GNOME спросит разрешение на управление клавиатурой.")
+        .label(tr("How to use: select an entry in KiPass and press Ctrl+V. KiPass minimizes itself and types into the window that was open before it. In any window you can also press Ctrl+Alt+A. The first time, GNOME asks for permission to control the keyboard."))
         .wrap(true)
         .xalign(0.0)
         .build();
@@ -449,7 +450,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     at.append(&at_on);
     at.append(&opts);
     at.append(&note);
-    notebook.append_page(&at, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabAutoType", "Автонабор")))));
+    notebook.append_page(&at, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabAutoType", "Auto-Type")))));
 
     // ---- History tab
     let hist_store = gtk::ListStore::new(&[String::static_type(), String::static_type(), String::static_type(), u32::static_type()]);
@@ -457,7 +458,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         hist_store.insert_with_values(None, &[(0, &fmt_opt(h.modified)), (1, &h.field("Title")), (2, &h.field("UserName")), (3, &(i as u32))]);
     }
     let hview = gtk::TreeView::with_model(&hist_store);
-    for (i, t) in [(0, "Изменено"), (1, "Название"), (2, "Логин")] {
+    for (i, t) in [(0, tr("Modified")), (1, tr("Title")), (2, tr("User Name"))] {
         let c = gtk::TreeViewColumn::new();
         c.set_title(t);
         c.set_resizable(true);
@@ -466,19 +467,19 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         c.add_attribute(&r, "text", i);
         hview.append_column(&c);
     }
-    let restore = gtk::Button::with_mnemonic(&tr("m_btnHistoryRestore", "_Восстановить"));
+    let restore = gtk::Button::with_mnemonic(&kp("m_btnHistoryRestore", tr("_Restore")));
     let hbox = gtk::Box::new(gtk::Orientation::Vertical, 8);
     for set in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
         set(hbox.upcast_ref(), 12);
     }
-    hbox.append(&label(&tr("m_lblVersions", "Ве_рсии:")));
+    hbox.append(&label(&kp("m_lblVersions", tr("Ve_rsions:"))));
     hbox.append(&gtk::ScrolledWindow::builder().child(&hview).vexpand(true).has_frame(true).build());
-    let hint = gtk::Label::builder().xalign(0.0).wrap(true).label("«Восстановить» подставляет поля выбранной версии в эту форму. Изменения вступят в силу после OK.").build();
+    let hint = gtk::Label::builder().xalign(0.0).wrap(true).label(tr("“Restore” puts the fields of the selected version into this form. The changes take effect after OK.")).build();
     hint.add_css_class("dim-label");
     hbox.append(&hint);
     hbox.append(&restore);
     restore.set_halign(gtk::Align::Start);
-    notebook.append_page(&hbox, Some(&gtk::Label::new(Some(&format!("{} ({})", strings::plain("PwEntryForm.m_tabHistory", "История"), args.history.len())))));
+    notebook.append_page(&hbox, Some(&gtk::Label::new(Some(&format!("{} ({})", strings::plain("PwEntryForm.m_tabHistory", "History"), args.history.len())))));
     {
         let history = args.history.clone();
         let (title, user, pass, repeat, url, notes, extra, refill) = (title.clone(), user.clone(), pass.clone(), repeat.clone(), url.clone(), notes.clone(), extra.clone(), refill.clone());
@@ -499,7 +500,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     // ---- Buttons
     let ok = gtk::Button::with_label(&strings::plain("PwEntryForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label(&strings::plain("PwEntryForm.m_btnCancel", "Отмена"));
+    let cancel = gtk::Button::with_label(&strings::plain("PwEntryForm.m_btnCancel", "Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     buttons.set_margin_top(8);
@@ -518,14 +519,14 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
         let (win, nb) = (win.clone(), notebook.clone());
         ok.connect_clicked(move |_| {
             if pass.text() != repeat.text() {
-                err.set_text("Пароль и его повтор не совпадают.");
+                err.set_text(tr("The password and its repetition do not match."));
                 return;
             }
             let expiry_t = if expires.is_active() {
                 match parse_local(&expiry.text()) {
                     Some(t) => Some(t),
                     None => {
-                        err.set_text("Дата окончания должна быть в виде ГГГГ-ММ-ДД ЧЧ:ММ:СС.");
+                        err.set_text(tr("The expiry date must look like YYYY-MM-DD HH:MM:SS."));
                         return;
                     }
                 }
@@ -556,7 +557,7 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
             if !e.autotype_sequence.is_empty() {
                 if let Err(m) = kdbx::autotype::compile(&e.autotype_sequence, &e, 0) {
                     nb.set_current_page(Some(0)); // the error line is on the first tab
-                    err.set_text(&format!("Последовательность автонабора: {m}"));
+                    err.set_text(&tr("Auto-type sequence: {m}").replace("{m}", &crate::strings::tr_msg(&m)));
                     return;
                 }
             }
@@ -585,25 +586,25 @@ fn put_field(list: &mut Vec<Field>, at: Option<usize>, f: Field) {
 
 /// Name, value and "protect" switch of a custom string field.
 fn field_dialog(parent: &gtk::Window, cur: Option<Field>, on_ok: impl Fn(Field) + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("KPRes.EditStringField", "Строковое поле")).resizable(false).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("KPRes.EditStringField", "String Field")).resizable(false).build();
     let grid = gtk::Grid::builder().row_spacing(8).column_spacing(10).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
     let name = gtk::Entry::builder().text(cur.as_ref().map_or("", |f| f.key.as_str())).hexpand(true).width_chars(34).build();
     let value = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
     value.buffer().set_text(cur.as_ref().map_or("", |f| f.value.as_str()));
     let scroll = gtk::ScrolledWindow::builder().child(&value).min_content_height(80).has_frame(true).build();
-    let protect = gtk::CheckButton::with_label("Защищать значение в базе");
+    let protect = gtk::CheckButton::with_label(tr("Protect the value in the database"));
     protect.set_active(cur.as_ref().is_some_and(|f| f.protected));
     let err = gtk::Label::builder().xalign(0.0).build();
     err.add_css_class("error");
-    grid.attach(&label("Имя:"), 0, 0, 1, 1);
+    grid.attach(&label(tr("Name:")), 0, 0, 1, 1);
     grid.attach(&name, 1, 0, 1, 1);
-    grid.attach(&label("Значение:"), 0, 1, 1, 1);
+    grid.attach(&label(tr("Value:")), 0, 1, 1, 1);
     grid.attach(&scroll, 1, 1, 1, 1);
     grid.attach(&protect, 1, 2, 1, 1);
     grid.attach(&err, 0, 3, 2, 1);
     let ok = gtk::Button::with_label("OK");
     ok.add_css_class("suggested-action");
-    let cancel = gtk::Button::with_label("Отмена");
+    let cancel = gtk::Button::with_label(tr("Cancel"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
     buttons.append(&ok);
@@ -619,11 +620,11 @@ fn field_dialog(parent: &gtk::Window, cur: Option<Field>, on_ok: impl Fn(Field) 
         ok.connect_clicked(move |_| {
             let key = name.text().trim().to_string();
             if key.is_empty() {
-                err.set_text("Укажите имя поля.");
+                err.set_text(tr("Enter a field name."));
                 return;
             }
             if STD.contains(&key.as_str()) {
-                err.set_text("Это имя занято стандартным полем.");
+                err.set_text(tr("This name is used by a standard field."));
                 return;
             }
             let b = value.buffer();
