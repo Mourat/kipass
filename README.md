@@ -12,12 +12,24 @@ Work in progress, stage 1: reading and writing `.kdbx` files, and the main windo
 
 | Stage | What | State |
 |-------|------|-------|
-| 1 | `.kdbx` read/write, main window, master key prompt | in progress |
+| 1 | `.kdbx` read/write, main window, master key prompt | done (opening and viewing; editing comes in stage 2) |
 | 2 | Entry editor, password generator, search, clipboard auto-clear, lock | planned |
 | 3 | Auto-type (Wayland needs its own solution) | planned |
 
+## Build and run (Ubuntu / Debian)
+
+```bash
+sudo apt install build-essential pkg-config libgtk-4-dev   # once
+cargo build --release
+./target/release/kipass [database.kdbx]
+```
+
+Needs Rust (https://rustup.rs) and GTK 4.10 or newer. The program asks for the master password
+and/or key file in the same way KeePass does.
+
 ## Crates
 
+- `crates/kipass` - the GTK4 application. Menu structure, icons and Russian texts come from KeePass 2.60 and its Russian translation.
 - `crates/kdbx` - KDBX 3.1 / 4.x reader and writer (AES-256, ChaCha20, Argon2d/Argon2id, AES-KDF,
   HMAC blocks, protected fields). Unknown XML elements survive a load/save cycle unchanged.
 
