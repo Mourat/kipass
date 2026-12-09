@@ -30,7 +30,7 @@ fn iso(t: i64) -> String {
 }
 
 /// KDBX 4 stores times as base64 seconds since year 1, KDBX 3 as ISO 8601 text.
-fn time_text(major: u16, t: i64) -> String {
+pub(crate) fn time_text(major: u16, t: i64) -> String {
     if major >= 4 {
         b64_encode(&(t + YEAR1_TO_1970).to_le_bytes())
     } else {
@@ -38,7 +38,7 @@ fn time_text(major: u16, t: i64) -> String {
     }
 }
 
-fn set_child(el: &mut Element, name: &str, text: &str) {
+pub(crate) fn set_child(el: &mut Element, name: &str, text: &str) {
     match el.child_mut(name) {
         Some(c) => {
             c.text = text.into();
@@ -129,6 +129,29 @@ fn find_path(g: &Element, name: &str, uuid: &str) -> Option<Vec<usize>> {
     None
 }
 
+pub(crate) fn find_entry<'a>(root: &'a Element, uuid: &str) -> Option<&'a Element> {
+    find_path(root, "Entry", uuid).map(|p| at(root, &p))
+}
+
+pub(crate) fn find_entry_mut<'a>(root: &'a mut Element, uuid: &str) -> Option<&'a mut Element> {
+    find_path(root, "Entry", uuid).map(|p| at_mut(root, &p))
+}
+
+/// Copy the entry (without its history) into its history, keeping at most `max_items` versions.
+pub(crate) fn push_history(el: &mut Element, max_items: i64) {
+    let mut snapshot = el.clone();
+    snapshot.children.retain(|c| c.name != "History");
+    if el.child("History").is_none() {
+        el.children.push(Element::new("History"));
+    }
+    let h = el.child_mut("History").expect("History exists");
+    h.children.push(snapshot);
+    if max_items >= 0 {
+        let excess = h.children.len().saturating_sub(max_items as usize);
+        h.children.drain(..excess);
+    }
+}
+
 fn at_mut<'a>(g: &'a mut Element, path: &[usize]) -> &'a mut Element {
     path.iter().fold(g, |e, &i| &mut e.children[i])
 }
@@ -156,6 +179,10 @@ impl Database {
 
     fn root_el_mut(&mut self) -> Result<&mut Element, Error> {
         self.xml.child_mut("Root").and_then(|r| r.child_mut("Group")).ok_or_else(|| Error::format("no root group"))
+    }
+
+    pub(crate) fn history_max_items(&self) -> i64 {
+        self.xml.child("Meta").map(|m| m.child_text("HistoryMaxItems")).and_then(|t| t.parse().ok()).unwrap_or(10)
     }
 
     fn memory_protected(&self, key: &str) -> bool {
@@ -215,7 +242,7 @@ impl Database {
     /// Returns false (and changes nothing) when nothing was edited.
     pub fn update_entry(&mut self, e: &Entry, now: i64) -> Result<bool, Error> {
         let major = self.header.major;
-        let max_items: i64 = self.xml.child("Meta").map(|m| m.child_text("HistoryMaxItems")).and_then(|t| t.parse().ok()).unwrap_or(10);
+        let max_items = self.history_max_items();
         let root = self.root_el_mut()?;
         let p = find_path(root, "Entry", &e.uuid).ok_or_else(|| Error::format("entry not found"))?;
         let el = at_mut(root, &p);
@@ -228,18 +255,10 @@ impl Database {
         if old.icon_id == e.icon_id && old.custom_icon == e.custom_icon && old.fg_color == e.fg_color && old.bg_color == e.bg_color && old.override_url == e.override_url && old.tags == e.tags && sorted(&old.fields) == sorted(&e.fields) && old.expires == e.expires && (!e.expires || old.expiry == e.expiry) {
             return Ok(false);
         }
-        let mut snapshot = el.clone();
-        snapshot.children.retain(|c| c.name != "History");
-        if el.child("History").is_none() {
-            el.children.push(Element::new("History"));
-        }
-        let h = el.child_mut("History").expect("History exists");
-        h.children.push(snapshot);
-        if max_items >= 0 {
-            let excess = h.children.len().saturating_sub(max_items as usize);
-            h.children.drain(..excess);
-        }
+        push_history(el, max_items);
         apply_entry(el, e, major, now);
+        // Old versions dropped from the history may have been the last users of a file.
+        self.compact_binaries();
         Ok(true)
     }
 
@@ -337,6 +356,7 @@ impl Database {
                 ids.push(uuid.to_string());
             }
             self.record_deleted(&ids, now);
+            self.compact_binaries();
         }
         Ok(())
     }

@@ -209,3 +209,65 @@ fn move_entries_and_groups() {
         assert!(r.groups[0].groups.is_empty());
     }
 }
+
+#[test]
+fn attachments_add_keep_remove() {
+    for major in [3, 4] {
+        let mut db = fresh(major);
+        let root = db.root_group().unwrap().uuid;
+        let e = db.add_entry(&root, &entry(&db, "Files", "x"), 1_000).unwrap();
+        let bin = vec![0u8, 255, 1, 128, 7];
+        assert!(db.set_attachments(&e, &[("a.txt".into(), Some(b"hello".to_vec())), ("b.bin".into(), Some(bin.clone()))], true, 2_000).unwrap());
+        let mut db = reopen(&db);
+        assert_eq!(db.attachment(&e, "a.txt").unwrap(), b"hello");
+        assert_eq!(db.attachment(&e, "b.bin").unwrap(), bin);
+        assert_eq!(db.root_group().unwrap().entries[0].attachments, ["a.txt", "b.bin"]);
+        // Unchanged list: nothing happens.
+        assert!(!db.set_attachments(&e, &[("a.txt".into(), None), ("b.bin".into(), None)], true, 3_000).unwrap());
+        // Remove a.txt without history: its data must leave the file too.
+        assert!(db.set_attachments(&e, &[("b.bin".into(), None)], false, 3_000).unwrap());
+        let db = reopen(&db);
+        assert_eq!(db.attachment(&e, "b.bin").unwrap(), bin);
+        assert!(db.attachment(&e, "a.txt").is_none());
+        // The first change saved the version from before the files; no version keeps a.txt.
+        let h = db.entry_history(&e);
+        assert!(h.last().unwrap().attachments.is_empty());
+        if major == 4 {
+            assert_eq!(db.binaries.len(), 1);
+        }
+        let bytes = db.to_bytes(&key()).unwrap();
+        let back = Database::open(&bytes, &key()).unwrap();
+        assert_eq!(back.attachment(&e, "b.bin").unwrap(), bin);
+    }
+}
+
+#[test]
+fn deleted_files_leave_the_pool() {
+    let mut db = fresh(4);
+    let root = db.root_group().unwrap().uuid;
+    let e = db.add_entry(&root, &entry(&db, "Files", "x"), 1_000).unwrap();
+    db.set_attachments(&e, &[("secret.pdf".into(), Some(vec![1, 2, 3]))], false, 2_000).unwrap();
+    assert_eq!(db.binaries.len(), 1);
+    db.set_attachments(&e, &[], false, 3_000).unwrap();
+    assert!(db.binaries.is_empty());
+}
+
+#[test]
+fn kdbx3_protected_binary_with_raw_bytes() {
+    // KeePass may store a KDBX 3 attachment as a protected value; its bytes are not text.
+    let mut db = fresh(3);
+    let root = db.root_group().unwrap().uuid;
+    let e = db.add_entry(&root, &entry(&db, "Files", "x"), 1_000).unwrap();
+    let bin = vec![0xffu8, 0xfe, 0x00, 0x80];
+    db.set_attachments(&e, &[("raw.bin".into(), Some(bin.clone()))], false, 2_000).unwrap();
+    let pool = db.xml.child_mut("Meta").unwrap().child_mut("Binaries").unwrap();
+    let b = pool.child_mut("Binary").unwrap();
+    b.remove_attr("Compressed");
+    b.text = { use base64::Engine; base64::engine::general_purpose::STANDARD.encode(&bin) };
+    b.set_attr("Protected", "True");
+    // in memory the plain bytes are kept as base64 with this marker
+    b.set_attr("Protected", "KiPassRaw");
+    let back = reopen(&db);
+    assert_eq!(back.attachment(&e, "raw.bin").unwrap(), bin);
+    assert_eq!(reopen(&back).attachment(&e, "raw.bin").unwrap(), bin);
+}

@@ -136,6 +136,9 @@ impl Kdf {
     }
 }
 
+/// In memory only: a protected value whose plain bytes are not text; `text` then holds them as base64.
+pub(crate) const PROTECTED_RAW: &str = "KiPassRaw";
+
 #[derive(Clone)]
 pub struct Database {
     pub header: Header,
@@ -172,13 +175,13 @@ impl<'a> Cur<'a> {
     }
 }
 
-fn gunzip(d: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn gunzip(d: &[u8]) -> Result<Vec<u8>, Error> {
     let mut o = Vec::new();
     flate2::read::GzDecoder::new(d).read_to_end(&mut o).map_err(|_| Error::format("cannot decompress data"))?;
     Ok(o)
 }
 
-fn gzip(d: &[u8]) -> Vec<u8> {
+pub(crate) fn gzip(d: &[u8]) -> Vec<u8> {
     let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     e.write_all(d).expect("write to memory");
     e.finish().expect("write to memory")
@@ -326,10 +329,17 @@ impl Database {
             if e.attr("Protected") == Some("True") && e.children.is_empty() {
                 match b64_decode(&e.text).map(|mut b| {
                     stream.apply(&mut b);
-                    String::from_utf8(b)
+                    b
                 }) {
-                    Some(Ok(s)) => e.text = s,
-                    _ => bad = true,
+                    Some(b) => match String::from_utf8(b) {
+                        Ok(s) => e.text = s,
+                        // Binary data (a KDBX 3 attachment): keep it as base64 and remember that.
+                        Err(b) => {
+                            e.text = b64_encode(b.as_bytes());
+                            e.set_attr("Protected", PROTECTED_RAW);
+                        }
+                    },
+                    None => bad = true,
                 }
             }
         });
@@ -414,10 +424,12 @@ impl Database {
         }
         let mut stream = InnerStream::new(self.inner_stream_id, &stream_key)?;
         xml.walk_mut(&mut |e| {
-            if e.attr("Protected") == Some("True") && e.children.is_empty() {
-                let mut b = e.text.clone().into_bytes();
+            let raw = e.attr("Protected") == Some(PROTECTED_RAW);
+            if (raw || e.attr("Protected") == Some("True")) && e.children.is_empty() {
+                let mut b = if raw { b64_decode(&e.text).unwrap_or_default() } else { e.text.clone().into_bytes() };
                 stream.apply(&mut b);
                 e.text = b64_encode(&b);
+                e.set_attr("Protected", "True");
             }
         });
         let xml_bytes = xml::serialize(&xml);

@@ -4,6 +4,7 @@
 //! program does not know about is written back unchanged. `model` offers typed,
 //! read-only views of the groups and entries for the user interface.
 
+mod attach;
 mod crypto;
 mod edit;
 pub mod generator;

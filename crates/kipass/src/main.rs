@@ -724,10 +724,13 @@ impl Ui {
             (o.db.new_entry(), o.groups.iter().find(|g| g.uuid == group).map(|g| g.name.clone()).unwrap_or_default())
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Добавить запись"), entry, group_name, custom_icon: None, history: vec![] }, move |e| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Добавить запись"), entry, group_name, custom_icon: None, history: vec![], files: vec![] }, move |e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
                 let uuid = db.add_entry(&g, &e, now)?;
+                if !files.is_empty() {
+                    db.set_attachments(&uuid, &files, false, now)?;
+                }
                 Ok(Some((Some(g), Some(uuid))))
             });
         });
@@ -735,19 +738,23 @@ impl Ui {
 
     fn edit_entry(self: &Rc<Self>) {
         let Some((gi, ei)) = self.current_entry() else { return };
-        let (entry, group_name, group, custom_icon, history) = {
+        let (entry, group_name, group, custom_icon, history, files) = {
             let open = self.open.borrow();
             let Some(o) = open.as_ref() else { return };
             let e = o.groups[gi].entries[ei].clone();
             let ci = e.custom_icon.as_deref().and_then(|u| o.db.custom_icon_png(u)).and_then(icons::from_png);
             let h = o.db.entry_history(&e.uuid);
-            (e, o.groups[gi].name.clone(), o.groups[gi].uuid.clone(), ci, h)
+            let files = e.attachments.iter().map(|n| (n.clone(), o.db.attachment(&e.uuid, n).unwrap_or_default())).collect();
+            (e, o.groups[gi].name.clone(), o.groups[gi].uuid.clone(), ci, h, files)
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", "Правка записи"), entry, group_name, custom_icon, history }, move |e| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", "Правка записи"), entry, group_name, custom_icon, history, files }, move |e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
-                if !db.update_entry(&e, now)? {
+                let changed = db.update_entry(&e, now)?;
+                // One history version per edit: only snapshot here when the fields did not change.
+                let files_changed = db.set_attachments(&e.uuid, &files, !changed, now)?;
+                if !changed && !files_changed {
                     return Ok(None);
                 }
                 Ok(Some((Some(g), Some(e.uuid.clone()))))

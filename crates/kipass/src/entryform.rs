@@ -15,7 +15,12 @@ pub struct Args {
     pub custom_icon: Option<gio::Icon>,
     /// Older versions, oldest first.
     pub history: Vec<Entry>,
+    /// The entry's attachments with their data.
+    pub files: Vec<(String, Vec<u8>)>,
 }
+
+/// Attachments after editing: name and new data, or `None` for a file kept unchanged.
+pub type Files = Vec<(String, Option<Vec<u8>>)>;
 
 fn tr(key: &str, fallback: &str) -> String {
     strings::mnemonic(&format!("PwEntryForm.{key}"), fallback)
@@ -69,7 +74,7 @@ fn label(text: &str) -> gtk::Label {
     l
 }
 
-pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry) + 'static) {
+pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'static) {
     let orig = args.entry.clone();
     let win = gtk::Window::builder().transient_for(parent).modal(true).title(&args.title).default_width(560).default_height(520).build();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -233,9 +238,86 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry) + 'static) {
     adv.append(&sscroll);
     adv.append(&sbtn);
     adv.append(&label(&strings::plain("PwEntryForm.m_grpAttachments", "Прикрепляемые файлы")));
-    let att = gtk::Label::builder().xalign(0.0).wrap(true).label(if orig.attachments.is_empty() { "—".to_string() } else { orig.attachments.join(", ") }).build();
-    att.set_selectable(true);
-    adv.append(&att);
+    // (name, data, changed): files stay in memory until OK, as in KeePass.
+    let files: Rc<RefCell<Vec<(String, Vec<u8>, bool)>>> = Rc::new(RefCell::new(args.files.iter().map(|(n, d)| (n.clone(), d.clone(), false)).collect()));
+    let files_store = gtk::ListStore::new(&[String::static_type(), String::static_type()]);
+    let refill_files = {
+        let (store, files) = (files_store.clone(), files.clone());
+        Rc::new(move || {
+            store.clear();
+            for (n, d, _) in files.borrow().iter() {
+                store.insert_with_values(None, &[(0, n), (1, &glib::format_size(d.len() as u64).to_string())]);
+            }
+        })
+    };
+    refill_files();
+    let fview = gtk::TreeView::with_model(&files_store);
+    for (i, t) in [(0, "Имя"), (1, "Размер")] {
+        let c = gtk::TreeViewColumn::new();
+        c.set_title(t);
+        c.set_expand(i == 0);
+        let r = gtk::CellRendererText::new();
+        c.pack_start(&r, true);
+        c.add_attribute(&r, "text", i);
+        fview.append_column(&c);
+    }
+    adv.append(&gtk::ScrolledWindow::builder().child(&fview).min_content_height(70).vexpand(true).has_frame(true).build());
+    let fadd = gtk::Button::with_mnemonic(&tr("m_btnBinAdd", "До_бавить"));
+    let fsave = gtk::Button::with_mnemonic(&tr("m_btnBinSave", "_Сохранить"));
+    let fdel = gtk::Button::with_mnemonic(&tr("m_btnBinDelete", "Уд_алить"));
+    let fbtn = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    for b in [&fadd, &fsave, &fdel] {
+        fbtn.append(b);
+    }
+    adv.append(&fbtn);
+    let fsel = {
+        let fview = fview.clone();
+        move || fview.selection().selected().and_then(|(m, it)| m.path(&it).indices().first().copied()).map(|i| i as usize)
+    };
+    {
+        let (win, files, refill) = (win.clone(), files.clone(), refill_files.clone());
+        fadd.connect_clicked(move |_| {
+            let (files, refill, w) = (files.clone(), refill.clone(), win.clone());
+            gtk::FileDialog::new().open(Some(&win), gio::Cancellable::NONE, move |r| {
+                let Some(p) = r.ok().and_then(|f| f.path()) else { return };
+                match std::fs::read(&p) {
+                    Ok(data) => {
+                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+                        let mut f = files.borrow_mut();
+                        // Same name replaces the old file, as in KeePass.
+                        f.retain(|(n, ..)| *n != name);
+                        f.push((name, data, true));
+                        drop(f);
+                        refill();
+                    }
+                    Err(e) => gtk::AlertDialog::builder().message("Не удалось прочитать файл").detail(e.to_string()).build().show(Some(&w)),
+                }
+            });
+        });
+    }
+    {
+        let (win, files, sel) = (win.clone(), files.clone(), fsel.clone());
+        fsave.connect_clicked(move |_| {
+            let Some(i) = sel() else { return };
+            let (name, data, _) = files.borrow()[i].clone();
+            let w = win.clone();
+            gtk::FileDialog::builder().initial_name(name.as_str()).build().save(Some(&win), gio::Cancellable::NONE, move |r| {
+                let Some(p) = r.ok().and_then(|f| f.path()) else { return };
+                if let Err(e) = std::fs::write(&p, &data) {
+                    gtk::AlertDialog::builder().message("Не удалось сохранить файл").detail(e.to_string()).build().show(Some(&w));
+                }
+            });
+        });
+    }
+    {
+        let (files, refill, sel) = (files.clone(), refill_files.clone(), fsel.clone());
+        fdel.connect_clicked(move |_| {
+            if let Some(i) = sel() {
+                files.borrow_mut().remove(i);
+                refill();
+            }
+        });
+    }
     notebook.append_page(&adv, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabAdvanced", "Дополнительно")))));
 
     let selected_index = {
@@ -414,9 +496,13 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry) + 'static) {
             e.fg_color = if fg_on.is_active() { hex(fg.rgba()) } else { String::new() };
             e.bg_color = if bg_on.is_active() { hex(bg.rgba()) } else { String::new() };
             e.override_url = ourl.text().to_string();
-            on_ok(e);
+            on_ok(e, files.borrow().iter().map(|(n, d, changed)| (n.clone(), changed.then(|| d.clone()))).collect());
             win.close();
         });
+    }
+    #[cfg(debug_assertions)]
+    if let Some(n) = crate::devtest::env("KIPASS_DEV_TAB").and_then(|n| n.parse().ok()) {
+        notebook.set_current_page(Some(n));
     }
     win.present();
     title_focus.grab_focus();

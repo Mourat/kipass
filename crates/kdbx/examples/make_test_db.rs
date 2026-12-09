@@ -31,6 +31,7 @@ fn main() {
         let gone_id = db.add_entry(&root, &gone, 1_800_000_001).unwrap();
         db.delete_entry(&gone_id, 1_800_000_002, "Recycle Bin").unwrap();
         db.add_group(&root, "Subgroup", 12, "", 1_800_000_003).unwrap();
+        db.set_attachments(&first.uuid, &[("readme.txt".into(), Some(b"test attachment".to_vec()))], true, 1_800_000_004).unwrap();
         kdbx::write_file_safely(&std::path::Path::new(&dir).join(format!("ours{major}.kdbx")), &db.to_bytes(&key).unwrap()).unwrap();
     }
 }
