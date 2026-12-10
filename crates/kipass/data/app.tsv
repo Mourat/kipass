@@ -178,4 +178,7 @@ The sequence ends with a modifier key (+ ^ % @).	Последовательно�
 Auto-type is disabled for this entry (Edit Entry → Auto-Type).	Автонабор выключен в этой записи (Правка записи → Автонабор).	La saisie automatique est désactivée pour cette entrée (Modifier l'entrée → Saisie automatique).
 Entry not found.	Запись не найдена.	Entrée introuvable.
 Auto-type is disabled for the group “{}”.	Автонабор выключен для группы «{}».	La saisie automatique est désactivée pour le groupe « {} ».
-Download	Скачать	Télécharger
+Update	Обновить	Mettre à jour
+Updating…	Обновление…	Mise à jour…
+Could not update KiPass.	Не удалось обновить KiPass.	Impossible de mettre à jour KiPass.
+Open the download page	Открыть страницу загрузки	Ouvrir la page de téléchargement

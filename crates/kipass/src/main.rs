@@ -212,6 +212,9 @@ struct Ui {
     /// "New version available" notice under the group tree.
     update_bar: gtk::Box,
     update_label: gtk::Label,
+    update_button: gtk::Button,
+    /// Newest release found by the update check.
+    update_version: RefCell<Option<String>>,
     /// Counts clipboard copies so that an old timer never clears a newer copy.
     clip_gen: Cell<u32>,
     /// Set once the user has decided about unsaved changes, so closing the window goes through.
@@ -319,7 +322,7 @@ impl Ui {
         right.set_position(330);
         let main = gtk::Paned::new(gtk::Orientation::Horizontal);
         group_scroll.set_vexpand(true);
-        let (update_bar, update_label) = update_bar();
+        let (update_bar, update_label, update_button) = update_bar();
         let left = gtk::Box::new(gtk::Orientation::Vertical, 0);
         left.append(&group_scroll);
         left.append(&update_bar);
@@ -365,6 +368,8 @@ impl Ui {
             ask_on_return: Cell::new(false),
             update_bar,
             update_label,
+            update_button,
+            update_version: RefCell::default(),
             clip_gen: Cell::new(0),
             force_close: Cell::new(false),
             show_passwords: Cell::new(false),
@@ -381,6 +386,14 @@ impl Ui {
         ui.connect_drag_and_drop();
         ui.watch_idle();
         ui.block_under_dialogs();
+        {
+            let u = Rc::downgrade(&ui);
+            ui.update_button.connect_clicked(move |_| {
+                if let Some(u) = u.upgrade() {
+                    u.install_update();
+                }
+            });
+        }
         ui.update_title();
         if ui.settings.borrow().check_updates {
             ui.check_updates(false);
@@ -1609,12 +1622,13 @@ impl Ui {
                 Ok(v) if update::is_newer(&v, current) => {
                     ui.update_label.set_text(&format!("{APP_NAME} {v}"));
                     ui.update_bar.set_visible(true);
+                    *ui.update_version.borrow_mut() = Some(v.clone());
                     if manual {
                         let new = strings::plain("KPRes.NewVersionAvailable", "New version available");
-                        let w = ui.win.clone();
-                        ui.ask(&new, &format!("{APP_NAME} {v}"), &[tr("Download"), &strings::plain("KPRes.Close", "Close")], move |i| {
+                        let u = ui.clone();
+                        ui.ask(&new, &format!("{APP_NAME} {v}"), &[tr("Update"), &strings::plain("KPRes.Close", "Close")], move |i| {
                             if i == 0 {
-                                gtk::UriLauncher::new(update::RELEASES_URL).launch(Some(&w), gio::Cancellable::NONE, |_| {});
+                                u.install_update();
                             }
                         });
                     }
@@ -1624,6 +1638,48 @@ impl Ui {
                 _ => {} // the check at startup stays silent unless there is something new
             }
         });
+    }
+
+    /// Download, check and install the release found by the update check, then restart KiPass.
+    fn install_update(self: &Rc<Self>) {
+        let Some(v) = self.update_version.borrow().clone() else { return };
+        let ui = self.clone();
+        // KiPass restarts at the end, so unsaved changes are settled first.
+        self.confirm_discard(move || {
+            ui.update_button.set_sensitive(false);
+            ui.update_button.set_label(tr("Updating…"));
+            ui.update_bar.set_visible(true);
+            glib::spawn_future_local(async move {
+                match update::install(&v).await {
+                    Ok(()) => ui.restart(),
+                    Err(e) => {
+                        ui.update_button.set_sensitive(true);
+                        ui.update_button.set_label(tr("Update"));
+                        let w = ui.win.clone();
+                        ui.ask(tr("Could not update KiPass."), &e, &[tr("Open the download page"), &strings::plain("KPRes.Close", "Close")], move |i| {
+                            if i == 0 {
+                                gtk::UriLauncher::new(update::RELEASES_URL).launch(Some(&w), gio::Cancellable::NONE, |_| {});
+                            }
+                        });
+                    }
+                }
+            });
+        });
+    }
+
+    /// Quit and start the installed KiPass again.
+    fn restart(&self) {
+        let bin = glib::home_dir().join(".local").join("bin").join("kipass");
+        // A second instance would hand over to this one while it runs, so it starts once this one has quit.
+        if let Err(e) = gio::Subprocess::newv(&["sh".as_ref(), "-c".as_ref(), "sleep 1; exec \"$0\"".as_ref(), bin.as_os_str()], gio::SubprocessFlags::NONE) {
+            self.error(&e.to_string());
+            return;
+        }
+        self.force_close.set(true);
+        self.win.close();
+        if let Some(app) = self.win.application() {
+            app.quit();
+        }
     }
 
     fn about(&self) {
@@ -1640,8 +1696,8 @@ impl Ui {
     }
 }
 
-/// Hidden notice for the bottom of the group tree: title, version label, Download and close buttons.
-fn update_bar() -> (gtk::Box, gtk::Label) {
+/// Hidden notice for the bottom of the group tree: title, version label, Update and close buttons.
+fn update_bar() -> (gtk::Box, gtk::Label, gtk::Button) {
     let css = gtk::CssProvider::new();
     css.load_from_data(".kipass-update { background: alpha(@accent_bg_color, 0.15); border-top: 1px solid alpha(@accent_bg_color, 0.5); padding: 8px; }");
     if let Some(d) = gtk::gdk::Display::default() {
@@ -1660,18 +1716,15 @@ fn update_bar() -> (gtk::Box, gtk::Label) {
     head.append(&title);
     head.append(&close);
     let version = gtk::Label::builder().xalign(0.0).build();
-    let download = gtk::Button::with_label(tr("Download"));
-    download.add_css_class("suggested-action");
-    download.set_halign(gtk::Align::Start);
-    download.connect_clicked(|b| {
-        gtk::UriLauncher::new(update::RELEASES_URL).launch(b.root().and_downcast_ref::<gtk::Window>(), gio::Cancellable::NONE, |_| {});
-    });
+    let button = gtk::Button::with_label(tr("Update"));
+    button.add_css_class("suggested-action");
+    button.set_halign(gtk::Align::Start);
     bar.append(&head);
     bar.append(&version);
-    bar.append(&download);
+    bar.append(&button);
     let b = bar.clone();
     close.connect_clicked(move |_| b.set_visible(false));
-    (bar, version)
+    (bar, version, button)
 }
 
 fn count_text(selected: usize, total: usize) -> String {
