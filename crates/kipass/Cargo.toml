@@ -1,6 +1,6 @@
 [package]
 name = "kipass"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 license = "GPL-2.0-or-later"
 description = "KeePass 2 style password manager for Linux"
