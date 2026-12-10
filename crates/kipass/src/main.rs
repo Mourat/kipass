@@ -203,6 +203,9 @@ struct Ui {
     /// (group, entry) pairs of the current search; `None` while a group is shown.
     results: RefCell<Option<Vec<(usize, usize)>>>,
     last_query: RefCell<kdbx::search::Query>,
+    /// Set during a click or key press in the group tree. Only such a pick ends a search:
+    /// GTK also selects a group by itself when the tree gets the focus (window restored).
+    group_pick: Cell<bool>,
     /// Counts clipboard copies so that an old timer never clears a newer copy.
     clip_gen: Cell<u32>,
     /// Set once the user has decided about unsaved changes, so closing the window goes through.
@@ -347,6 +350,7 @@ impl Ui {
             locked: RefCell::new(None),
             results: RefCell::new(None),
             last_query: RefCell::new(kdbx::search::Query::default()),
+            group_pick: Cell::new(false),
             clip_gen: Cell::new(0),
             force_close: Cell::new(false),
             show_passwords: Cell::new(false),
@@ -506,8 +510,12 @@ impl Ui {
 
     fn connect_selection(self: &Rc<Self>) {
         let ui = Rc::downgrade(self);
-        self.group_view.selection().connect_changed(move |_| {
+        self.group_view.selection().connect_changed(move |sel| {
             if let Some(ui) = ui.upgrade() {
+                if ui.results.borrow().is_some() && !ui.group_pick.get() {
+                    sel.unselect_all();
+                    return;
+                }
                 if ui.selected_group().is_some() {
                     // Picking a group ends a search.
                     *ui.results.borrow_mut() = None;
@@ -515,6 +523,34 @@ impl Ui {
                 }
             }
         });
+        let mark = {
+            let ui = Rc::downgrade(self);
+            move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.group_pick.set(true);
+                    let ui = Rc::downgrade(&ui);
+                    glib::idle_add_local_once(move || {
+                        if let Some(ui) = ui.upgrade() {
+                            ui.group_pick.set(false);
+                        }
+                    });
+                }
+            }
+        };
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let m = mark.clone();
+        click.connect_pressed(move |_, _, _, _| m());
+        let m = mark.clone();
+        click.connect_released(move |_, _, _, _| m());
+        self.group_view.add_controller(click);
+        let key = gtk::EventControllerKey::new();
+        key.set_propagation_phase(gtk::PropagationPhase::Capture);
+        key.connect_key_pressed(move |_, _, _, _| {
+            mark();
+            glib::Propagation::Proceed
+        });
+        self.group_view.add_controller(key);
         let ui = Rc::downgrade(self);
         self.entry_view.connect_row_activated(move |_, _, _| {
             if let Some(ui) = ui.upgrade() {
