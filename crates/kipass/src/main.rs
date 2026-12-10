@@ -380,6 +380,7 @@ impl Ui {
         ui.connect_list_shortcuts();
         ui.connect_drag_and_drop();
         ui.watch_idle();
+        ui.block_under_dialogs();
         ui.update_title();
         if ui.settings.borrow().check_updates {
             ui.check_updates(false);
@@ -1471,6 +1472,26 @@ impl Ui {
                 }
             });
         }
+    }
+
+    /// On Wayland a click can still reach the main window under one of its modal dialogs. A menu
+    /// opened there is refused by the compositor but keeps the input grab, and KiPass freezes.
+    /// So the main window is insensitive while such a dialog exists.
+    fn block_under_dialogs(&self) {
+        let main = self.win.downgrade();
+        gtk::Window::toplevels().connect_items_changed(move |_, _, _, _| {
+            let main = main.clone();
+            // A new window gets its modal and parent properties after it is added to the list.
+            glib::idle_add_local_once(move || {
+                let Some(main) = main.upgrade() else { return };
+                let main_win: gtk::Window = main.clone().upcast();
+                let tops = gtk::Window::toplevels();
+                let blocked = (0..tops.n_items()).filter_map(|i| tops.item(i).and_downcast::<gtk::Window>()).any(|w| w != main_win && w.is_modal() && w.transient_for().as_ref() == Some(&main_win));
+                if let Some(c) = main.child() {
+                    c.set_sensitive(!blocked);
+                }
+            });
+        });
     }
 
     /// Lock the workspace after the configured time without input, as KeePass does.
