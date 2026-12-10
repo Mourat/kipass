@@ -207,6 +207,8 @@ struct Ui {
     /// Set during a click or key press in the group tree. Only such a pick ends a search:
     /// GTK also selects a group by itself when the tree gets the focus (window restored).
     group_pick: Cell<bool>,
+    /// Locked by the idle timer while the user was elsewhere: ask for the key when they come back.
+    ask_on_return: Cell<bool>,
     /// "New version available" notice under the group tree.
     update_bar: gtk::Box,
     update_label: gtk::Label,
@@ -360,6 +362,7 @@ impl Ui {
             results: RefCell::new(None),
             last_query: RefCell::new(kdbx::search::Query::default()),
             group_pick: Cell::new(false),
+            ask_on_return: Cell::new(false),
             update_bar,
             update_label,
             clip_gen: Cell::new(0),
@@ -472,7 +475,7 @@ impl Ui {
         add("m_menuGroupEdit", Box::new(|ui| ui.edit_group())).set_enabled(false);
         add("m_menuGroupDelete", Box::new(|ui| ui.delete_group())).set_enabled(false);
         add("m_menuFileExit", Box::new(|ui| ui.win.close()));
-        add("m_menuFileLock", Box::new(|ui| ui.toggle_lock())).set_enabled(false);
+        add("m_menuFileLock", Box::new(|ui| ui.toggle_lock(true))).set_enabled(false);
         add("m_menuEntryCopyUserName", Box::new(|ui| ui.copy_field("UserName", false))).set_enabled(false);
         add("m_menuEntryCopyPassword", Box::new(|ui| ui.copy_field("Password", true))).set_enabled(false);
         add("m_menuEntryCopyUrl", Box::new(|ui| ui.copy_field("URL", false))).set_enabled(false);
@@ -676,6 +679,7 @@ impl Ui {
     }
 
     fn ask_key(self: &Rc<Self>, path: PathBuf, error: Option<String>) {
+        self.ask_on_return.set(false);
         let ui = self.clone();
         let p = path.clone();
         prompt::show(self.win.upcast_ref(), &path, error.as_deref(), move |input| {
@@ -1442,7 +1446,9 @@ impl Ui {
         gtk::UriLauncher::new(&url).launch(Some(&self.win), gio::Cancellable::NONE, |_| {});
     }
 
-    fn toggle_lock(self: &Rc<Self>) {
+    /// Lock or unlock. Without `ask_now` (the idle timer) the key prompt waits until the
+    /// user returns to the window, so it never pops up over other programs.
+    fn toggle_lock(self: &Rc<Self>, ask_now: bool) {
         let locked = self.locked.borrow().clone();
         if let Some(path) = locked {
             self.ask_key(path, None);
@@ -1458,13 +1464,25 @@ impl Ui {
                 *ui.locked.borrow_mut() = Some(path.clone());
                 ui.status.set_text(&strings::plain("KPRes.Locked", "Locked"));
                 ui.update_title();
-                ui.ask_key(path, None);
+                if ask_now || ui.win.is_active() {
+                    ui.ask_key(path, None);
+                } else {
+                    ui.ask_on_return.set(true);
+                }
             });
         }
     }
 
     /// Lock the workspace after the configured time without input, as KeePass does.
     fn watch_idle(self: &Rc<Self>) {
+        let ui = Rc::downgrade(self);
+        self.win.connect_is_active_notify(move |w| {
+            let Some(ui) = ui.upgrade() else { return };
+            let locked = ui.locked.borrow().clone();
+            if let (true, Some(path)) = (w.is_active() && ui.ask_on_return.get(), locked) {
+                ui.ask_key(path, None);
+            }
+        });
         let touch = {
             let ui = Rc::downgrade(self);
             move || {
@@ -1509,7 +1527,7 @@ impl Ui {
                 ui.status.set_text(tr("Auto-lock postponed: there are unsaved changes."));
                 return glib::ControlFlow::Continue;
             }
-            ui.toggle_lock();
+            ui.toggle_lock(false);
             glib::ControlFlow::Continue
         });
     }
