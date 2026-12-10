@@ -15,11 +15,13 @@ pub struct Settings {
     pub last_file: Option<PathBuf>,
     /// The desktop's token for the keyboard permission given to auto-type (not a password).
     pub autotype_token: Option<String>,
+    /// Look for a newer release on GitHub when KiPass starts.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, autotype_token: None }
+        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, autotype_token: None, check_updates: true }
     }
 }
 
@@ -43,6 +45,7 @@ impl Settings {
             open_last: kf.boolean(GROUP, "OpenLastFile").unwrap_or(d.open_last),
             last_file: kf.string(GROUP, "LastFile").ok().filter(|s| !s.is_empty()).map(|s| PathBuf::from(s.as_str())),
             autotype_token: kf.string(GROUP, "AutoTypeToken").ok().filter(|s| !s.is_empty()).map(String::from),
+            check_updates: kf.boolean(GROUP, "CheckForUpdates").unwrap_or(d.check_updates),
         }
     }
 
@@ -53,6 +56,7 @@ impl Settings {
         kf.set_boolean(GROUP, "OpenLastFile", self.open_last);
         kf.set_string(GROUP, "LastFile", &self.last_file.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
         kf.set_string(GROUP, "AutoTypeToken", self.autotype_token.as_deref().unwrap_or(""));
+        kf.set_boolean(GROUP, "CheckForUpdates", self.check_updates);
         let f = file();
         if let Some(dir) = f.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -75,6 +79,8 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
     lock_on.bind_property("active", &lock, "sensitive").sync_create().build();
     let open_last = gtk::CheckButton::with_label(&strings::plain("KPRes.AutoRememberOpenLastFile", "Open the last database at startup"));
     open_last.set_active(cur.open_last);
+    let updates = gtk::CheckButton::with_label(&strings::plain("KPRes.CheckForUpdAtStart", "Check for updates at startup").replace("KeePass", "KiPass"));
+    updates.set_active(cur.check_updates);
 
     let l = gtk::Label::builder().label(strings::plain("KPRes.ClipboardClearTime", "Clear the clipboard after (s)")).xalign(0.0).build();
     grid.attach(&l, 0, 0, 1, 1);
@@ -82,6 +88,7 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
     grid.attach(&lock_on, 0, 1, 1, 1);
     grid.attach(&lock, 1, 1, 1, 1);
     grid.attach(&open_last, 0, 2, 2, 1);
+    grid.attach(&updates, 0, 3, 2, 1);
 
     let ok = gtk::Button::with_label(&strings::plain("OptionsForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
@@ -91,7 +98,7 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
     buttons.set_margin_top(6);
     buttons.append(&ok);
     buttons.append(&cancel);
-    grid.attach(&buttons, 0, 3, 2, 1);
+    grid.attach(&buttons, 0, 4, 2, 1);
     win.set_child(Some(&grid));
     win.set_default_widget(Some(&ok));
     {
@@ -107,6 +114,7 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
                 open_last: open_last.is_active(),
                 last_file: cur.last_file.clone(),
                 autotype_token: cur.autotype_token.clone(),
+                check_updates: updates.is_active(),
             });
             win.close();
         });

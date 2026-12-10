@@ -19,6 +19,7 @@ mod otpform;
 mod prompt;
 mod settings;
 mod strings;
+mod update;
 
 use crate::strings::tr;
 use gtk4::{self as gtk, gio, glib, prelude::*};
@@ -206,6 +207,9 @@ struct Ui {
     /// Set during a click or key press in the group tree. Only such a pick ends a search:
     /// GTK also selects a group by itself when the tree gets the focus (window restored).
     group_pick: Cell<bool>,
+    /// "New version available" notice under the group tree.
+    update_bar: gtk::Box,
+    update_label: gtk::Label,
     /// Counts clipboard copies so that an old timer never clears a newer copy.
     clip_gen: Cell<u32>,
     /// Set once the user has decided about unsaved changes, so closing the window goes through.
@@ -312,7 +316,12 @@ impl Ui {
         right.set_shrink_end_child(false);
         right.set_position(330);
         let main = gtk::Paned::new(gtk::Orientation::Horizontal);
-        main.set_start_child(Some(&group_scroll));
+        group_scroll.set_vexpand(true);
+        let (update_bar, update_label) = update_bar();
+        let left = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        left.append(&group_scroll);
+        left.append(&update_bar);
+        main.set_start_child(Some(&left));
         main.set_end_child(Some(&right));
         main.set_resize_start_child(false);
         main.set_shrink_start_child(false);
@@ -351,6 +360,8 @@ impl Ui {
             results: RefCell::new(None),
             last_query: RefCell::new(kdbx::search::Query::default()),
             group_pick: Cell::new(false),
+            update_bar,
+            update_label,
             clip_gen: Cell::new(0),
             force_close: Cell::new(false),
             show_passwords: Cell::new(false),
@@ -367,6 +378,9 @@ impl Ui {
         ui.connect_drag_and_drop();
         ui.watch_idle();
         ui.update_title();
+        if ui.settings.borrow().check_updates {
+            ui.check_updates(false);
+        }
         ui
     }
 
@@ -468,6 +482,7 @@ impl Ui {
         add("m_menuFindInDatabase", Box::new(|ui| ui.find())).set_enabled(false);
         add("m_menuToolsPwGenerator", Box::new(|ui| genwin::show(ui.win.upcast_ref(), None)));
         add("m_menuHelpAbout", Box::new(|ui| ui.about()));
+        add("m_menuHelpCheckForUpdates", Box::new(|ui| ui.check_updates(true)));
         add("m_menuToolsOptions", Box::new(|ui| {
             let u = ui.clone();
             settings::show(ui.win.upcast_ref(), &ui.settings.borrow(), move |s| {
@@ -1542,6 +1557,36 @@ impl Ui {
         gtk::AlertDialog::builder().message(strings::plain("KPRes.Error", "Error")).detail(text).build().show(Some(&self.win));
     }
 
+    /// Look for a newer release. A found one shows the notice under the group tree;
+    /// `manual` (the Help menu) also reports "up to date" and errors.
+    fn check_updates(self: &Rc<Self>, manual: bool) {
+        let ui = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = update::latest().await;
+            let Some(ui) = ui.upgrade() else { return };
+            let current = env!("CARGO_PKG_VERSION");
+            let title = strings::plain("KPRes.UpdateCheck", "Update Check");
+            match result {
+                Ok(v) if update::is_newer(&v, current) => {
+                    ui.update_label.set_text(&format!("{APP_NAME} {v}"));
+                    ui.update_bar.set_visible(true);
+                    if manual {
+                        let new = strings::plain("KPRes.NewVersionAvailable", "New version available");
+                        let w = ui.win.clone();
+                        ui.ask(&new, &format!("{APP_NAME} {v}"), &[tr("Download"), &strings::plain("KPRes.Close", "Close")], move |i| {
+                            if i == 0 {
+                                gtk::UriLauncher::new(update::RELEASES_URL).launch(Some(&w), gio::Cancellable::NONE, |_| {});
+                            }
+                        });
+                    }
+                }
+                Ok(_) if manual => ui.ask(&title, &format!("{}: {APP_NAME} {current}", strings::plain("KPRes.UpToDate", "Up to date")), &[&strings::plain("KPRes.Close", "Close")], |_| {}),
+                Err(e) if manual => ui.ask(&title, &format!("{}\n\n{e}", strings::plain("KPRes.UpdateCheckFailedNoDl", "Update check failed.")), &[&strings::plain("KPRes.Close", "Close")], |_| {}),
+                _ => {} // the check at startup stays silent unless there is something new
+            }
+        });
+    }
+
     fn about(&self) {
         let d = gtk::AboutDialog::builder()
             .transient_for(&self.win)
@@ -1554,6 +1599,40 @@ impl Ui {
             .build();
         d.present();
     }
+}
+
+/// Hidden notice for the bottom of the group tree: title, version label, Download and close buttons.
+fn update_bar() -> (gtk::Box, gtk::Label) {
+    let css = gtk::CssProvider::new();
+    css.load_from_data(".kipass-update { background: alpha(@accent_bg_color, 0.15); border-top: 1px solid alpha(@accent_bg_color, 0.5); padding: 8px; }");
+    if let Some(d) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(&d, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+    let bar = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    bar.add_css_class("kipass-update");
+    bar.set_visible(false);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let title = gtk::Label::builder().label(strings::plain("KPRes.NewVersionAvailable", "New version available")).xalign(0.0).wrap(true).hexpand(true).build();
+    title.add_css_class("heading");
+    let close = gtk::Button::from_icon_name("window-close-symbolic");
+    close.add_css_class("flat");
+    close.set_valign(gtk::Align::Start);
+    close.set_tooltip_text(Some(&strings::plain("KPRes.Close", "Close")));
+    head.append(&title);
+    head.append(&close);
+    let version = gtk::Label::builder().xalign(0.0).build();
+    let download = gtk::Button::with_label(tr("Download"));
+    download.add_css_class("suggested-action");
+    download.set_halign(gtk::Align::Start);
+    download.connect_clicked(|b| {
+        gtk::UriLauncher::new(update::RELEASES_URL).launch(b.root().and_downcast_ref::<gtk::Window>(), gio::Cancellable::NONE, |_| {});
+    });
+    bar.append(&head);
+    bar.append(&version);
+    bar.append(&download);
+    let b = bar.clone();
+    close.connect_clicked(move |_| b.set_visible(false));
+    (bar, version)
 }
 
 fn count_text(selected: usize, total: usize) -> String {
