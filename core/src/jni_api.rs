@@ -93,12 +93,13 @@ pub extern "system" fn Java_org_kipass_android_Native_icon(mut env: JNIEnv, _: J
     byte_array(&env, png)
 }
 
-/// The new file, or null when the change is not possible. The open database stays as it is.
+/// The new file, or null when the change is not possible. `others` are group ids, one per line.
+/// The open database stays as it is.
 #[no_mangle]
-pub extern "system" fn Java_org_kipass_android_Native_moveEntry(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, entry: JString, group: JString, now: jlong) -> jbyteArray {
+pub extern "system" fn Java_org_kipass_android_Native_setGroups(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, entry: JString, home: JString, others: JString, now: jlong) -> jbyteArray {
     let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
-    let (entry, group) = (arg(&mut env, &entry), arg(&mut env, &group));
-    let new = catch_unwind(|| crate::move_entry(&data, &key, &entry, &group, now));
+    let (entry, home, others) = (arg(&mut env, &entry), arg(&mut env, &home), arg(&mut env, &others));
+    let new = catch_unwind(|| crate::set_groups(&data, &key, &entry, &home, &others.lines().collect::<Vec<_>>(), now));
     byte_array(&env, new.ok().and_then(Result::ok))
 }
 

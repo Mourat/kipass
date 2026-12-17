@@ -15,8 +15,8 @@ object Native {
     /** The key of the open database, as secret as the master password. */
     external fun key(): ByteArray?
 
-    /** The file [data] with one entry moved to another group; null when that is not possible. */
-    external fun moveEntry(data: ByteArray, key: ByteArray, entry: String, group: String, now: Long): ByteArray?
+    /** The file [data] with the entry in the group [home] and also in [others], ids one per line; null when that is not possible. */
+    external fun setGroups(data: ByteArray, key: ByteArray, entry: String, home: String, others: String, now: Long): ByteArray?
     external fun close()
     external fun tree(): String?
     external fun search(text: String, now: Long): String?

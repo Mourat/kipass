@@ -50,6 +50,7 @@ import androidx.lifecycle.repeatOnLifecycle
 private const val CHROME = "com.android.chrome"
 private val MINUTES = listOf(60 to R.string.after_1_minute, 300 to R.string.after_5_minutes, 900 to R.string.after_15_minutes)
 private val DELAYS = listOf(0 to R.string.at_once) + MINUTES
+private val THEMES = listOf(0 to R.string.theme_system, 1 to R.string.theme_light, 2 to R.string.theme_dark)
 private val IDLE = MINUTES + (0 to R.string.never)
 
 @Composable
@@ -63,6 +64,7 @@ fun SettingsScreen(model: AppModel) {
         return
     }
     BackHandler { model.settingsOpen = false }
+    var askTheme by remember { mutableStateOf(false) }
     var askDelay by remember { mutableStateOf(false) }
     var askIdle by remember { mutableStateOf(false) }
     var removePin by remember { mutableStateOf(false) }
@@ -86,6 +88,10 @@ fun SettingsScreen(model: AppModel) {
             Text(stringResource(R.string.settings), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            Part(
+                R.string.appearance,
+                listOf { Option(R.drawable.contrast, stringResource(R.string.theme), THEMES.find { it.first == settings.theme }?.let { stringResource(it.second) }, { askTheme = true }) },
+            )
             Part(
                 R.string.unlocking,
                 buildList {
@@ -148,6 +154,7 @@ fun SettingsScreen(model: AppModel) {
             )
         }
     }
+    if (askTheme) Choice(R.string.theme, THEMES, settings.theme, { askTheme = false }) { settings.theme = it }
     if (askDelay) Choice(R.string.lock_after_leaving, DELAYS, settings.lockDelay, { askDelay = false }) { settings.lockDelay = it }
     if (askIdle) Choice(R.string.lock_idle, IDLE, settings.lockIdle, { askIdle = false }) { settings.lockIdle = it }
     if (removePin) AlertDialog(

@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -38,11 +37,11 @@ private val standard = intArrayOf(
 
 /** The icon in a round tonal badge; pictures added by the user are shown as they are. */
 @Composable
-fun IconBadge(icon: IconRef, size: Dp = 40.dp, container: Color = MaterialTheme.colorScheme.secondaryContainer) {
+fun IconBadge(icon: IconRef, size: Dp = 40.dp, tint: Tint = Tint(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)) {
     val own = remember(icon) {
         icon.custom?.let(Native::icon)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
     }
-    Surface(Modifier.size(size), shape = CircleShape, color = container) {
+    Surface(Modifier.size(size), shape = CircleShape, color = tint.container, contentColor = tint.icon) {
         Box(contentAlignment = Alignment.Center) {
             if (own != null) {
                 Image(own, null, Modifier.size(size * 0.6f))

@@ -19,8 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -29,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,12 +42,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import java.text.DateFormat
@@ -67,7 +75,7 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
         IconButton(onBack, Modifier.padding(4.dp)) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                IconBadge(entry.icon, 72.dp, MaterialTheme.colorScheme.primaryContainer)
+                IconBadge(entry.icon, 72.dp, tint(entry.title))
                 Text(entry.title.ifEmpty { stringResource(R.string.no_title) }, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             }
 
@@ -79,12 +87,14 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
                     field("URL")?.let { add { Website(it.value) } }
                 },
             )
-            Block(listOf { GroupLine(model, entry, details.path) })
+            Block(listOf { GroupsLine(model, entry) })
             Block(others.map { f -> { if (f.secret) Secret(f.key, entry.id, f.key) else Plain(f.key, f.value) } })
             Block(
                 buildList<@Composable () -> Unit> {
                     field("Notes")?.let { add { Value(stringResource(R.string.notes), it.value) } }
-                    if (details.tags.isNotEmpty()) add { Value(stringResource(R.string.tags), details.tags.joinToString(", ")) }
+                    // Tags with the name of a group are shown as groups.
+                    val tags = details.tags - model.root?.lines().orEmpty().map { it.first.tag }.toSet()
+                    if (tags.isNotEmpty()) add { Value(stringResource(R.string.tags), tags.joinToString(", ")) }
                     if (details.attachments.isNotEmpty()) add { Value(stringResource(R.string.attachments), details.attachments.joinToString("\n")) }
                 },
             )
@@ -105,26 +115,40 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GroupLine(model: AppModel, entry: Entry, path: List<String>) {
-    val root = model.root ?: return
+private fun GroupsLine(model: AppModel, entry: Entry) {
+    val groups = (model.root ?: return).let { root -> remember(root) { root.groups.flatMap { it.lines() } } }
+    val now = groups.map { it.first }.filter { it.has(entry) }
     var choosing by remember { mutableStateOf(false) }
-    Value(stringResource(R.string.group), path.joinToString(" / ").ifEmpty { root.name }, onClick = { if (!model.saving) choosing = true }) {
+    Value(stringResource(R.string.groups), now.joinToString(", ") { it.name }.ifEmpty { stringResource(R.string.no_groups) }, onClick = { if (!model.saving) choosing = true }) {
         Box(Modifier.padding(end = 4.dp).size(48.dp), contentAlignment = Alignment.Center) {
             if (model.saving) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
             else Icon(painterResource(R.drawable.expand_more), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (choosing) ModalBottomSheet({ choosing = false }) {
-        Text(stringResource(R.string.move_to), Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
-        LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
-            items(root.lines(), { (g, _) -> g.id }) { (g, depth) ->
-                val here = g.entries.any { it.id == entry.id }
-                MenuLine(g.icon, g.name, g.sorted.size, depth, here) {
-                    choosing = false
-                    if (!here) model.move(entry, g)
+    if (!choosing) return
+    var chosen by remember { mutableStateOf(now.toSet()) }
+    ModalBottomSheet({ choosing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Text(stringResource(R.string.choose_groups), Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+        LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            items(groups, { (g, _) -> g.id }) { (g, depth) ->
+                val on = g in chosen
+                Row(
+                    Modifier.fillMaxWidth().clip(CircleShape).toggleable(on, role = Role.Checkbox) { chosen = if (it) chosen + g else chosen - g }
+                        .heightIn(min = 56.dp).padding(start = 12.dp + 20.dp * minOf(depth, 5), end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(g.icon, 36.dp, tint(g.name))
+                    Text(g.name, Modifier.weight(1f).padding(horizontal = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    Checkbox(on, null)
                 }
             }
         }
+        Button({
+            choosing = false
+            // The entry stays where it is if it can; otherwise the first chosen group becomes its place.
+            val home = chosen.find { entry in it.entries } ?: groups.map { it.first }.find { it in chosen } ?: model.root
+            if (chosen != now.toSet() && home != null) model.setGroups(entry, home, (chosen - home).toList())
+        }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp)) { Text(stringResource(R.string.done)) }
     }
 }
 

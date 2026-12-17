@@ -253,11 +253,11 @@ class AppModel(private val app: Application) {
     // Changing
 
     /** The change goes into the file as it is now, so changes made on the computer stay. */
-    fun move(entry: Entry, to: Group) {
+    fun setGroups(entry: Entry, home: Group, others: List<Group>) {
         val key = Native.key()
         if (saving || key == null) return
         if (!file.writable) {
-            waiting = { move(entry, to) }
+            waiting = { setGroups(entry, home, others) }
             return
         }
         saving = true
@@ -265,9 +265,9 @@ class AppModel(private val app: Application) {
         scope.launch {
             try {
                 val before = withTimeoutOrNull(30_000) { fetch().await() } ?: return@launch say(R.string.save_unreachable)
-                val after = withContext(Dispatchers.Default) { Native.moveEntry(before, key, entry.id, to.id, now()) } ?: return@launch say(R.string.save_failed)
+                val after = withContext(Dispatchers.Default) { Native.setGroups(before, key, entry.id, home.id, others.joinToString("\n") { it.id }, now()) } ?: return@launch say(R.string.save_failed)
                 when (withContext(Dispatchers.IO) { file.replace(before, after) }) {
-                    true -> say(R.string.moved, to.name)
+                    true -> say(R.string.saved)
                     false -> return@launch say(R.string.save_failed)
                     null -> return@launch say(R.string.save_unknown)
                 }
@@ -291,7 +291,7 @@ class AppModel(private val app: Application) {
         entry = entry?.let { old -> tree.allEntries().find { it.id == old.id } }
     }
 
-    private fun say(text: Int, vararg args: Any) = Toast.makeText(app, app.getString(text, *args), Toast.LENGTH_LONG).show()
+    private fun say(text: Int) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
 
     // PIN and fingerprint
 

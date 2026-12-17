@@ -59,7 +59,7 @@ fun UnlockScreen(model: AppModel) {
         verticalArrangement = Arrangement.Center,
     ) {
         val name = model.databaseName
-        IconBadge(IconRef(if (name == null) 0 else 52, null), 88.dp, MaterialTheme.colorScheme.primaryContainer)
+        IconBadge(IconRef(if (name == null) 0 else 52, null), 88.dp)
         Spacer(Modifier.height(20.dp))
         Text(name ?: stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         if (name == null) {

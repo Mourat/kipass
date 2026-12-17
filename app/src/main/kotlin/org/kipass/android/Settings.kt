@@ -10,6 +10,9 @@ import kotlin.reflect.KProperty
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    /** 0 as in the system, 1 light, 2 dark. */
+    var theme by saved(0)
+
     /** Seconds after leaving the app; 0 means at once. */
     var lockDelay by saved(60)
 

@@ -166,12 +166,12 @@ private fun GroupMenu(title: String, root: Group, chosen: Group?, choose: (Group
 }
 
 @Composable
-fun MenuLine(icon: IconRef, name: String, count: Int, depth: Int, chosen: Boolean, onClick: () -> Unit) = NavigationDrawerItem(
+private fun MenuLine(icon: IconRef, name: String, count: Int, depth: Int, chosen: Boolean, onClick: () -> Unit) = NavigationDrawerItem(
     label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     selected = chosen,
     onClick = onClick,
     modifier = Modifier.padding(start = 20.dp * minOf(depth, 5)),
-    icon = { IconBadge(icon, 36.dp, if (chosen) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.tertiaryContainer) },
+    icon = { IconBadge(icon, 36.dp, tint(name)) },
     badge = { Text(count.toString()) },
 )
 
@@ -179,7 +179,7 @@ private fun LazyListScope.entries(list: List<Entry>, open: (Entry) -> Unit, copy
     val context = LocalContext.current
     val expired = e.expiry != null && e.expiry < now()
     val subtitle = listOfNotNull(stringResource(R.string.expired).takeIf { expired }, e.user.ifEmpty { e.url }.ifEmpty { null }).joinToString(" · ")
-    Line(i, list.size, e.icon, e.title.ifEmpty { stringResource(R.string.no_title) }, subtitle, MaterialTheme.colorScheme.secondaryContainer, { open(e) }) {
+    Line(i, list.size, e.icon, e.title.ifEmpty { stringResource(R.string.no_title) }, subtitle, { open(e) }) {
         if (copy) IconButton({ copySecret(context, Native.value(e.id, "Password").orEmpty()) }, Modifier.padding(end = 4.dp)) {
             Icon(painterResource(R.drawable.content_copy), stringResource(R.string.copy_password), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -198,10 +198,10 @@ fun lineShape(i: Int, count: Int): RoundedCornerShape {
 }
 
 @Composable
-private fun Line(i: Int, count: Int, icon: IconRef, title: String, subtitle: String?, badge: Color, onClick: () -> Unit, trailing: @Composable () -> Unit) {
+private fun Line(i: Int, count: Int, icon: IconRef, title: String, subtitle: String?, onClick: () -> Unit, trailing: @Composable () -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = lineShape(i, count), color = MaterialTheme.colorScheme.surfaceBright) {
         Row(Modifier.clickable(onClick = onClick).heightIn(min = 68.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(icon, container = badge)
+            IconBadge(icon, tint = tint(title))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 if (!subtitle.isNullOrEmpty()) {

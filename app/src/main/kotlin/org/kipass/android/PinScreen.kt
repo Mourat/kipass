@@ -113,7 +113,7 @@ private fun PinPad(title: String, text: String, isError: Boolean, busy: Boolean,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        IconBadge(IconRef(52, null), 72.dp, colors.primaryContainer)
+        IconBadge(IconRef(52, null), 72.dp)
         Text(title, Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(
             text,

@@ -1,7 +1,7 @@
 //! Runs on databases made here, with made-up passwords.
 
 use kdbx::{CompositeKey, Database, Error};
-use kipass_core::{move_entry, Vault};
+use kipass_core::{set_groups, Vault};
 
 fn demo() -> Vec<u8> {
     let mut db = Database::new(4, "Demo");
@@ -53,15 +53,32 @@ fn tells_a_wrong_password_from_a_damaged_file() {
 }
 
 #[test]
-fn moves_an_entry_and_keeps_the_rest() {
-    let file = demo();
-    let old = Vault::open(&file, Some("demo"), None).unwrap();
-    let (id, root) = (old.search("банк", 0).remove(0), old.tree()["root"]["id"].as_str().unwrap().to_string());
-    let data = move_entry(&file, &old.key(), &id, &root, 0).unwrap();
-    let new = Vault::open(&data, Some("demo"), None).unwrap();
-    assert_eq!(new.entry(&id).unwrap()["path"], serde_json::json!([]));
-    assert_eq!(new.value(&id, "Password"), Some("s3cret"));
-    assert_eq!(new.entry(&id).unwrap()["fields"], old.entry(&id).unwrap()["fields"]);
-    assert!(move_entry(&data, &old.key(), &id, "no such group", 0).is_err());
-    assert!(move_entry(&data, &[7; 32], &id, &root, 0).is_err());
+fn puts_an_entry_into_several_groups_and_keeps_the_rest() {
+    let key = CompositeKey::new(Some("demo"), None).unwrap();
+    let mut db = Database::open(&demo(), &key).unwrap();
+    let root = db.root_group().unwrap();
+    let bank = root.groups.iter().find(|g| g.name == "Bank").unwrap();
+    let mut e = bank.entries[0].clone();
+    e.tags = vec!["my own".into()];
+    let mail = db.add_group(&root.uuid, "Mail; work, home", 19, "", 0).unwrap();
+    db.update_entry(&e, 0).unwrap();
+    let file = db.to_bytes(&key).unwrap();
+    let key = key.to_bytes();
+    let old = Vault::open_saved(&file, &key).unwrap().entry(&e.uuid).unwrap();
+
+    // Two groups: the second one is a tag.
+    let two = set_groups(&file, &key, &e.uuid, &bank.uuid, &[&mail], 0).unwrap();
+    let v = Vault::open(&two, Some("demo"), None).unwrap();
+    let new = v.entry(&e.uuid).unwrap();
+    assert_eq!((&new["path"], &new["tags"]), (&serde_json::json!(["Bank"]), &serde_json::json!(["my own", "Mail  work  home"])));
+    assert_eq!(new["fields"], old["fields"]);
+    assert_eq!(v.value(&e.uuid, "Password"), Some("s3cret"));
+
+    // Only the second one: moved, and the tag is gone.
+    let one = set_groups(&two, &key, &e.uuid, &mail, &[], 0).unwrap();
+    let new = Vault::open_saved(&one, &key).unwrap().entry(&e.uuid).unwrap();
+    assert_eq!((&new["path"], &new["tags"]), (&serde_json::json!(["Mail; work, home"]), &serde_json::json!(["my own"])));
+
+    assert!(set_groups(&file, &key, &e.uuid, "no such group", &[], 0).is_err());
+    assert!(set_groups(&file, &[7; 32], &e.uuid, &mail, &[], 0).is_err());
 }
