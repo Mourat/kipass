@@ -24,6 +24,8 @@ fun Activity.protectScreen() {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun onUserInteraction() = model.onTouched()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

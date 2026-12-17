@@ -71,6 +71,8 @@
     <string name="after_1_minute">After 1 minute</string>
     <string name="after_5_minutes">After 5 minutes</string>
     <string name="after_15_minutes">After 15 minutes</string>
+    <string name="never">Never</string>
+    <string name="lock_idle">Lock when nothing is touched</string>
     <string name="lock_on_screen_off">Lock when the screen goes off</string>
     <string name="autofill">Autofill</string>
     <string name="autofill_row">Fill in passwords in apps and on sites</string>

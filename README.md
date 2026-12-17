@@ -14,7 +14,7 @@ It is the phone companion of [KiPass for Linux](https://github.com/Mourat/kipass
   KiPass keeps the last good copy, still encrypted, so your passwords are there without a connection.
 - Groups, quick search, all fields of an entry, one-time codes (TOTP).
 - A PIN of its own instead of the master password, or a fingerprint (Android 11 and newer). After three wrong PINs the master password is needed again.
-- Locks one minute after you leave it and when the screen goes off. Both can be changed.
+- Locks one minute after you leave it, after one minute without a touch, and when the screen goes off. All three can be changed.
 - Autofill in apps and browsers. KiPass gives a password only after your tap, and asks first if the address in the entry does not fit the app or site.
 - Copied passwords are hidden in the system preview and removed from the clipboard after 30 seconds.
 - Tells you about a new version, downloads it from GitHub and installs it.

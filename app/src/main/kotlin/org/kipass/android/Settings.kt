@@ -12,6 +12,9 @@ class Settings(context: Context) {
 
     /** Seconds after leaving the app; 0 means at once. */
     var lockDelay by saved(60)
+
+    /** Seconds without a touch while the app is open; 0 means never. */
+    var lockIdle by saved(60)
     var lockOnScreenOff by saved(true)
     var checkUpdates by saved(true)
 

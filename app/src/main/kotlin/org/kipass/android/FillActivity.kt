@@ -32,6 +32,8 @@ fun Context.appLabel(app: String): String =
 
 /** Opened by a tap on the KiPass line in another app: unlock, choose the entry, fill it in. */
 class FillActivity : ComponentActivity() {
+    override fun onUserInteraction() = model.onTouched()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

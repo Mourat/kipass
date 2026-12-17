@@ -71,6 +71,12 @@ class AppModel(app: Application) {
     /** Null while the app is visible; a turn of the screen does not count as hiding. */
     private var hiddenAt: Long? = null
     private var lockTimer: Job? = null
+    private var touchedAt = 0L
+
+    /** The user did something: start to count the idle time again. */
+    fun onTouched() {
+        touchedAt = SystemClock.elapsedRealtime()
+    }
 
     fun onShown() {
         shown = true
@@ -80,12 +86,21 @@ class AppModel(app: Application) {
         hiddenAt = null
         if (root != null && tooLong) lock()
         else if (root == null && !busy) fetch()
+        onTouched()
+        lockTimer = scope.launch {
+            while (true) {
+                delay(1000)
+                val idle = SystemClock.elapsedRealtime() - touchedAt
+                if (root != null && settings.lockIdle > 0 && idle >= settings.lockIdle * 1000L) lock()
+            }
+        }
         updater.checkDaily(settings.checkUpdates)
     }
 
     fun onHidden() {
         shown = false
         hiddenAt = SystemClock.elapsedRealtime()
+        lockTimer?.cancel()
         lockTimer = scope.launch {
             delay(settings.lockDelay * 1000L)
             lock()
@@ -199,6 +214,7 @@ class AppModel(app: Application) {
         withContext(Dispatchers.Main) {
             staleSince = if (used === fresh) null else file.savedAt
             usePassword = false
+            onTouched()
             root = tree
         }
         return null

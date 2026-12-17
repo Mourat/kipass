@@ -70,6 +70,8 @@
     <string name="after_1_minute">Через 1 минуту</string>
     <string name="after_5_minutes">Через 5 минут</string>
     <string name="after_15_minutes">Через 15 минут</string>
+    <string name="never">Никогда</string>
+    <string name="lock_idle">Блокировать, если ничего не нажимать</string>
     <string name="lock_on_screen_off">Блокировать при выключении экрана</string>
     <string name="autofill">Автозаполнение</string>
     <string name="autofill_row">Подставлять пароли в приложениях и на сайтах</string>

@@ -50,7 +50,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 
 private const val CHROME = "com.android.chrome"
-private val DELAYS = listOf(0 to R.string.at_once, 60 to R.string.after_1_minute, 300 to R.string.after_5_minutes, 900 to R.string.after_15_minutes)
+private val MINUTES = listOf(60 to R.string.after_1_minute, 300 to R.string.after_5_minutes, 900 to R.string.after_15_minutes)
+private val DELAYS = listOf(0 to R.string.at_once) + MINUTES
+private val IDLE = MINUTES + (0 to R.string.never)
 
 @Composable
 fun SettingsScreen(model: AppModel) {
@@ -64,6 +66,7 @@ fun SettingsScreen(model: AppModel) {
     }
     BackHandler { model.settingsOpen = false }
     var askDelay by remember { mutableStateOf(false) }
+    var askIdle by remember { mutableStateOf(false) }
     var removePin by remember { mutableStateOf(false) }
     val pickDatabase = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::choose) }
 
@@ -98,6 +101,7 @@ fun SettingsScreen(model: AppModel) {
                         }
                     }
                     add { Option(R.drawable.lock_clock, stringResource(R.string.lock_after_leaving), DELAYS.find { it.first == settings.lockDelay }?.let { stringResource(it.second) }, { askDelay = true }) }
+                    add { Option(R.drawable.timer, stringResource(R.string.lock_idle), IDLE.find { it.first == settings.lockIdle }?.let { stringResource(it.second) }, { askIdle = true }) }
                     add { Toggle(R.drawable.smartphone, R.string.lock_on_screen_off, null, settings.lockOnScreenOff) { settings.lockOnScreenOff = it } }
                 },
             )
@@ -147,25 +151,8 @@ fun SettingsScreen(model: AppModel) {
             )
         }
     }
-    if (askDelay) AlertDialog(
-        { askDelay = false },
-        { TextButton({ askDelay = false }) { Text(stringResource(R.string.cancel)) } },
-        title = { Text(stringResource(R.string.lock_after_leaving)) },
-        text = {
-            Column {
-                for ((seconds, name) in DELAYS) {
-                    val choose = { settings.lockDelay = seconds; askDelay = false }
-                    Row(
-                        Modifier.fillMaxWidth().selectable(settings.lockDelay == seconds, role = Role.RadioButton, onClick = choose).heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(settings.lockDelay == seconds, null)
-                        Text(stringResource(name), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-    )
+    if (askDelay) Choice(R.string.lock_after_leaving, DELAYS, settings.lockDelay, { askDelay = false }) { settings.lockDelay = it }
+    if (askIdle) Choice(R.string.lock_idle, IDLE, settings.lockIdle, { askIdle = false }) { settings.lockIdle = it }
     if (removePin) AlertDialog(
         { removePin = false },
         { TextButton({ removePin = false; model.forgetPin(); settings.pinDeclined = true }) { Text(stringResource(R.string.remove)) } },
@@ -174,6 +161,24 @@ fun SettingsScreen(model: AppModel) {
         text = { Text(stringResource(R.string.remove_pin_text)) },
     )
 }
+
+@Composable
+private fun Choice(title: Int, options: List<Pair<Int, Int>>, chosen: Int, close: () -> Unit, choose: (Int) -> Unit) = AlertDialog(
+    close,
+    { TextButton(close) { Text(stringResource(R.string.cancel)) } },
+    title = { Text(stringResource(title)) },
+    text = {
+        Column {
+            for ((value, name) in options) Row(
+                Modifier.fillMaxWidth().selectable(chosen == value, role = Role.RadioButton) { choose(value); close() }.heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(chosen == value, null)
+                Text(stringResource(name), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    },
+)
 
 @Composable
 private fun Part(title: Int, rows: List<@Composable () -> Unit>) {

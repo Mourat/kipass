@@ -70,6 +70,8 @@
     <string name="after_1_minute">Après 1 minute</string>
     <string name="after_5_minutes">Après 5 minutes</string>
     <string name="after_15_minutes">Après 15 minutes</string>
+    <string name="never">Jamais</string>
+    <string name="lock_idle">Verrouiller en cas d’inactivité</string>
     <string name="lock_on_screen_off">Verrouiller quand l’écran s’éteint</string>
     <string name="autofill">Saisie automatique</string>
     <string name="autofill_row">Remplir les mots de passe dans les applis et sur les sites</string>

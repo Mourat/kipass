@@ -97,7 +97,8 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 model.query,
-                { model.query = it },
+                // Keys of the on-screen keyboard do not count as touches of this app.
+                { model.query = it; model.onTouched() },
                 Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(focus),
                 placeholder = { Text(stringResource(R.string.search)) },
                 singleLine = true,
