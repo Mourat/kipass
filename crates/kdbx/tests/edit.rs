@@ -271,3 +271,13 @@ fn kdbx3_protected_binary_with_raw_bytes() {
     assert_eq!(back.attachment(&e, "raw.bin").unwrap(), bin);
     assert_eq!(reopen(&back).attachment(&e, "raw.bin").unwrap(), bin);
 }
+
+#[test]
+fn a_saved_key_opens_the_database() {
+    let both = CompositeKey::new(Some("demo"), Some(b"any file")).unwrap();
+    let data = Database::new(4, "Demo").to_bytes(&both).unwrap();
+    let saved = both.to_bytes();
+    assert!(Database::open(&data, &CompositeKey::from_bytes(&saved).unwrap()).is_ok());
+    assert!(Database::open(&data, &CompositeKey::from_bytes(&saved[..32]).unwrap()).is_err());
+    assert!(CompositeKey::from_bytes(&saved[..40]).is_err() && CompositeKey::from_bytes(&[]).is_err());
+}

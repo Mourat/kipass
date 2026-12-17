@@ -69,6 +69,20 @@ impl CompositeKey {
         Ok(CompositeKey { parts })
     }
 
+    /// The hashed parts, 32 bytes each, for a program that remembers the key in protected storage.
+    /// They open the database just like the password does.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.parts.concat()
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Result<Self, Error> {
+        let parts: Vec<[u8; 32]> = data.chunks(32).map(|c| c.try_into()).collect::<Result<_, _>>().map_err(|_| Error::format("bad saved key"))?;
+        if parts.is_empty() {
+            return Err(Error::format("bad saved key"));
+        }
+        Ok(CompositeKey { parts })
+    }
+
     pub(crate) fn raw(&self) -> [u8; 32] {
         let refs: Vec<&[u8]> = self.parts.iter().map(|p| p.as_slice()).collect();
         sha256(&refs)
