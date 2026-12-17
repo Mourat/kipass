@@ -1,0 +1,88 @@
+//! Functions of the Kotlin object `org.kipass.android.Native`. One database is open at a time.
+
+use crate::Vault;
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jbyteArray, jlong, jstring};
+use jni::JNIEnv;
+use kdbx::Error;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Mutex, MutexGuard};
+
+static OPEN: Mutex<Option<Vault>> = Mutex::new(None);
+
+fn open_vault() -> MutexGuard<'static, Option<Vault>> {
+    OPEN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Returns null on success, otherwise what went wrong: WRONG_KEY, UNSUPPORTED or DAMAGED.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_open(env: JNIEnv, _: JClass, data: JByteArray, password: JByteArray, key_file: JByteArray) -> jstring {
+    let bytes = |a: &JByteArray| if a.is_null() { None } else { env.convert_byte_array(a).ok() };
+    let (data, password, key_file) = (bytes(&data).unwrap_or_default(), bytes(&password), bytes(&key_file));
+    // A damaged file must not take the whole app down.
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let password = password.map(|p| String::from_utf8(p).map_err(|_| Error::WrongKey)).transpose()?;
+        Vault::open(&data, password.as_deref(), key_file.as_deref())
+    }));
+    let error = match result {
+        Ok(Ok(v)) => {
+            *open_vault() = Some(v);
+            return std::ptr::null_mut();
+        }
+        Ok(Err(Error::WrongKey)) => "WRONG_KEY",
+        Ok(Err(Error::Unsupported(_))) => "UNSUPPORTED",
+        _ => "DAMAGED",
+    };
+    string(&env, Some(error))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_close(_: JNIEnv, _: JClass) {
+    *open_vault() = None;
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_tree(env: JNIEnv, _: JClass) -> jstring {
+    string(&env, open_vault().as_ref().map(|v| v.tree().to_string()).as_deref())
+}
+
+/// Entry ids, one per line.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_search(mut env: JNIEnv, _: JClass, text: JString, now: jlong) -> jstring {
+    let text = arg(&mut env, &text);
+    string(&env, open_vault().as_ref().map(|v| v.search(&text, now).join("\n")).as_deref())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_entry(mut env: JNIEnv, _: JClass, id: JString) -> jstring {
+    let id = arg(&mut env, &id);
+    string(&env, open_vault().as_ref().and_then(|v| v.entry(&id)).map(|e| e.to_string()).as_deref())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_value(mut env: JNIEnv, _: JClass, id: JString, key: JString) -> jstring {
+    let (id, key) = (arg(&mut env, &id), arg(&mut env, &key));
+    string(&env, open_vault().as_ref().and_then(|v| v.value(&id, &key)))
+}
+
+/// "code seconds_left period"
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_totp(mut env: JNIEnv, _: JClass, id: JString, now: jlong) -> jstring {
+    let id = arg(&mut env, &id);
+    string(&env, open_vault().as_ref().and_then(|v| v.totp(&id, now)).map(|(c, l, p)| format!("{c} {l} {p}")).as_deref())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_icon(mut env: JNIEnv, _: JClass, id: JString) -> jbyteArray {
+    let id = arg(&mut env, &id);
+    let png = open_vault().as_ref().and_then(|v| v.icon(&id));
+    png.and_then(|p| env.byte_array_from_slice(&p).ok()).map_or(std::ptr::null_mut(), |a| a.into_raw())
+}
+
+fn arg(env: &mut JNIEnv, s: &JString) -> String {
+    env.get_string(s).map(Into::into).unwrap_or_default()
+}
+
+fn string(env: &JNIEnv, s: Option<&str>) -> jstring {
+    s.and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())
+}

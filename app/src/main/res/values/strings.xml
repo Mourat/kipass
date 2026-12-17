@@ -1,0 +1,44 @@
+<resources>
+    <string name="app_name" translatable="false">KiPass</string>
+    <string name="welcome_text">Opens KeePass databases (.kdbx) from your phone, TeleDisk, Google Drive and other storage.</string>
+    <string name="choose_database">Choose a database</string>
+    <string name="other_database">Choose another database</string>
+    <string name="master_password">Master password</string>
+    <string name="key_file">Key file</string>
+    <string name="add_key_file">Add a key file</string>
+    <string name="remove_key_file">Remove the key file</string>
+    <string name="open">Open</string>
+    <string name="show_password">Show</string>
+    <string name="hide_password">Hide</string>
+    <string name="error_wrong_key">Wrong master password or key file.</string>
+    <string name="error_damaged">The file is damaged or is not a KeePass database.</string>
+    <string name="error_unsupported">This database uses a feature that KiPass does not support yet.</string>
+    <string name="error_unreachable">Could not read the database file. Check the connection or choose the file again.</string>
+    <string name="error_key_file">Could not read the key file. Choose it again.</string>
+    <string name="saved_copy">The file is not available now. This is the copy saved on %s.</string>
+    <string name="search">Search</string>
+    <string name="clear">Clear</string>
+    <string name="lock">Lock</string>
+    <string name="back">Back</string>
+    <string name="nothing_found">Nothing found</string>
+    <string name="empty_group">This group is empty</string>
+    <string name="groups">Groups</string>
+    <string name="entries">Entries</string>
+    <string name="no_title">(no title)</string>
+    <string name="user_name">User name</string>
+    <string name="password">Password</string>
+    <string name="one_time_code">One-time code</string>
+    <string name="website">Website</string>
+    <string name="notes">Notes</string>
+    <string name="tags">Tags</string>
+    <string name="attachments">Attachments</string>
+    <string name="modified">Modified</string>
+    <string name="created">Created</string>
+    <string name="expires">Expires</string>
+    <string name="expired">Expired</string>
+    <string name="copy">Copy</string>
+    <string name="copy_password">Copy the password</string>
+    <string name="open_website">Open the website</string>
+    <string name="copied_password">Copied. The clipboard is cleared in 30 seconds.</string>
+    <string name="no_app">No app can open this.</string>
+</resources>

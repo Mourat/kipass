@@ -1,0 +1,63 @@
+package org.kipass.android
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+class IconRef(val id: Int, val custom: String?)
+
+class Group(val id: String, val name: String, val icon: IconRef, val groups: List<Group>, val entries: List<Entry>) {
+    fun allEntries(): List<Entry> = entries + groups.flatMap { it.allEntries() }
+}
+
+class Entry(val id: String, val title: String, val user: String, val url: String, val icon: IconRef, val expiry: Long?)
+
+class Field(val key: String, val value: String, val secret: Boolean, val empty: Boolean)
+
+class Details(
+    val path: List<String>,
+    val fields: List<Field>,
+    val tags: List<String>,
+    val attachments: List<String>,
+    val created: Long?,
+    val modified: Long?,
+    val expiry: Long?,
+    val hasTotp: Boolean,
+)
+
+class Totp(val code: String, val left: Int, val period: Int)
+
+private fun <T> JSONArray.map(f: (Int) -> T): List<T> = (0 until length()).map(f)
+private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
+private fun JSONObject.time(key: String): Long? = if (isNull(key)) null else getLong(key)
+private fun JSONObject.strings(key: String): List<String> = getJSONArray(key).let { a -> a.map { a.getString(it) } }
+private fun JSONObject.objects(key: String): List<JSONObject> = getJSONArray(key).let { a -> a.map { a.getJSONObject(it) } }
+private fun JSONObject.icon() = IconRef(getInt("icon"), text("custom"))
+
+/** The root group without the recycle bin. */
+fun parseTree(json: String): Group {
+    val o = JSONObject(json)
+    val bin = o.text("bin")
+    fun group(g: JSONObject): Group = Group(
+        g.getString("id"),
+        g.getString("name"),
+        g.icon(),
+        g.objects("groups").filter { it.getString("id") != bin }.map(::group),
+        g.objects("entries").map {
+            Entry(it.getString("id"), it.getString("title"), it.getString("user"), it.getString("url"), it.icon(), it.time("expiry"))
+        }.sortedBy { it.title.lowercase() },
+    )
+    return group(o.getJSONObject("root"))
+}
+
+fun parseDetails(json: String): Details = JSONObject(json).run {
+    Details(
+        strings("path"),
+        objects("fields").map { Field(it.getString("key"), it.getString("value"), it.getBoolean("secret"), it.getBoolean("empty")) },
+        strings("tags"),
+        strings("attachments"),
+        time("created"),
+        time("modified"),
+        time("expiry"),
+        getBoolean("totp"),
+    )
+}

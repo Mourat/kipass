@@ -1,0 +1,87 @@
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val appVersion = providers.gradleProperty("kipass.version").get()
+
+android {
+    namespace = "org.kipass.android"
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
+    ndkVersion = "30.0.16248370"
+
+    defaultConfig {
+        applicationId = "org.kipass.android"
+        minSdk = 26
+        targetSdk = 37
+        versionName = appVersion
+        // 0.1.0 -> 100, 1.2.3 -> 10203
+        versionCode = appVersion.split(".").fold(0) { n, part -> n * 100 + part.toInt() }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    androidResources {
+        generateLocaleConfig = true
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+}
+
+/** Builds the Rust library for every phone architecture. Needs `rustup target add` for the three targets. */
+abstract class CargoBuild @Inject constructor(private val execOps: ExecOperations) : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val crate: DirectoryProperty
+    @get:Internal abstract val ndk: DirectoryProperty
+    @get:Input abstract val minSdk: Property<Int>
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val bin = ndk.get().dir("toolchains/llvm/prebuilt/linux-x86_64/bin")
+        val targets = listOf(
+            Triple("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android"),
+            Triple("armeabi-v7a", "armv7-linux-androideabi", "armv7a-linux-androideabi"),
+            Triple("x86_64", "x86_64-linux-android", "x86_64-linux-android"),
+        )
+        val cargo = File(System.getProperty("user.home"), ".cargo/bin/cargo").takeIf { it.exists() }?.path ?: "cargo"
+        for ((abi, target, clang) in targets) {
+            execOps.exec {
+                workingDir = crate.get().asFile
+                environment("CARGO_TARGET_" + target.uppercase().replace('-', '_') + "_LINKER", bin.file("$clang${minSdk.get()}-clang").asFile.path)
+                commandLine(cargo, "build", "--release", "--locked", "--lib", "--target", target)
+            }
+            val lib = "libkipass_core.so"
+            crate.file("target/$target/release/$lib").get().asFile.copyTo(output.file("$abi/$lib").get().asFile, overwrite = true)
+        }
+    }
+}
+
+val cargoBuild = tasks.register<CargoBuild>("cargoBuild") {
+    val dir = rootProject.layout.projectDirectory.dir("core")
+    crate = dir
+    sources.from(dir.dir("src"), dir.file("Cargo.toml"), dir.file("Cargo.lock"))
+    ndk = androidComponents.sdkComponents.ndkDirectory
+    minSdk = 26
+}
+
+androidComponents {
+    onVariants { it.sources.jniLibs?.addGeneratedSourceDirectory(cargoBuild, CargoBuild::output) }
+}
