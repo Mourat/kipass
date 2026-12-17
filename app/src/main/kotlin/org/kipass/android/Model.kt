@@ -33,7 +33,7 @@ private fun JSONObject.strings(key: String): List<String> = getJSONArray(key).le
 private fun JSONObject.objects(key: String): List<JSONObject> = getJSONArray(key).let { a -> a.map { a.getJSONObject(it) } }
 private fun JSONObject.icon() = IconRef(getInt("icon"), text("custom"))
 
-/** The root group without the recycle bin. */
+/** The root group without the recycle bin and without groups that hold no entries at any depth. */
 fun parseTree(json: String): Group {
     val o = JSONObject(json)
     val bin = o.text("bin")
@@ -41,7 +41,7 @@ fun parseTree(json: String): Group {
         g.getString("id"),
         g.getString("name"),
         g.icon(),
-        g.objects("groups").filter { it.getString("id") != bin }.map(::group),
+        g.objects("groups").filter { it.getString("id") != bin }.map(::group).filter { it.allEntries().isNotEmpty() },
         g.objects("entries").map {
             Entry(it.getString("id"), it.getString("title"), it.getString("user"), it.getString("url"), it.icon(), it.time("expiry"))
         }.sortedBy { it.title.lowercase() },
