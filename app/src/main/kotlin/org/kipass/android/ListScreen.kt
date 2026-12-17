@@ -157,15 +157,7 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
 /** The tree of groups, all levels open. */
 @Composable
 private fun GroupMenu(title: String, root: Group, chosen: Group?, choose: (Group?) -> Unit) = ModalDrawerSheet {
-    val lines = remember(root) {
-        buildList {
-            fun add(g: Group, depth: Int) {
-                add(g to depth)
-                g.groups.forEach { add(it, depth + 1) }
-            }
-            root.groups.forEach { add(it, 0) }
-        }
-    }
+    val lines = remember(root) { root.groups.flatMap { it.lines() } }
     LazyColumn(contentPadding = PaddingValues(12.dp)) {
         item { Text(title, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         item { MenuLine(IconRef(57, null), stringResource(R.string.all_entries), root.sorted.size, 0, chosen == null) { choose(null) } }
@@ -174,7 +166,7 @@ private fun GroupMenu(title: String, root: Group, chosen: Group?, choose: (Group
 }
 
 @Composable
-private fun MenuLine(icon: IconRef, name: String, count: Int, depth: Int, chosen: Boolean, onClick: () -> Unit) = NavigationDrawerItem(
+fun MenuLine(icon: IconRef, name: String, count: Int, depth: Int, chosen: Boolean, onClick: () -> Unit) = NavigationDrawerItem(
     label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     selected = chosen,
     onClick = onClick,

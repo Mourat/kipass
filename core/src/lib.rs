@@ -92,6 +92,14 @@ impl Vault {
     }
 }
 
+/// The database `data` with the entry moved to another group. Nothing else in it changes.
+pub fn move_entry(data: &[u8], key: &[u8], entry: &str, group: &str, now: i64) -> Result<Vec<u8>, Error> {
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    db.move_entry(entry, group, now)?;
+    db.to_checked_bytes(&key)
+}
+
 fn group_json(g: &Group) -> Value {
     let entries: Vec<Value> = g
         .entries

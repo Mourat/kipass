@@ -98,4 +98,14 @@
     <string name="update">Mettre à jour</string>
     <string name="chrome_row">Activer dans Chrome</string>
     <string name="chrome_text">Chrome a son propre réglage : choisissez la saisie automatique avec un autre service.</string>
+    <string name="group">Groupe</string>
+    <string name="move_to">Déplacer vers le groupe</string>
+    <string name="moved">Déplacé vers « %s »</string>
+    <string name="save_unreachable">Le fichier de la base est inaccessible, impossible de le modifier.</string>
+    <string name="save_failed">La modification n’a pas été enregistrée. La base est inchangée.</string>
+    <string name="save_unknown">Le stockage n’a pas confirmé la modification. Vérifiez l’entrée plus tard.</string>
+    <string name="read_only">Ce stockage ne permet pas à KiPass de modifier le fichier.</string>
+    <string name="allow_writing">Autoriser les modifications</string>
+    <string name="allow_writing_text">Jusqu’ici, KiPass pouvait seulement lire le fichier. Pour autoriser les modifications, choisissez à nouveau le même fichier : %s</string>
+    <string name="choose_file">Choisir le fichier</string>
 </resources>

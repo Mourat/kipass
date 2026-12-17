@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,13 +16,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,9 +45,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 
 fun copySecret(context: Context, value: String) {
     Clipboard.copy(context, value, secret = true)
@@ -50,7 +55,7 @@ fun copySecret(context: Context, value: String) {
 }
 
 @Composable
-fun EntryScreen(entry: Entry, onBack: () -> Unit) {
+fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
     val details = remember(entry) { Native.entry(entry.id)?.let(::parseDetails) } ?: return
     val context = LocalContext.current
     val field = { key: String -> details.fields.find { it.key == key && !it.empty } }
@@ -64,9 +69,6 @@ fun EntryScreen(entry: Entry, onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 IconBadge(entry.icon, 72.dp, MaterialTheme.colorScheme.primaryContainer)
                 Text(entry.title.ifEmpty { stringResource(R.string.no_title) }, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                if (details.path.isNotEmpty()) {
-                    Text(details.path.joinToString(" / "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                }
             }
 
             Block(
@@ -77,6 +79,7 @@ fun EntryScreen(entry: Entry, onBack: () -> Unit) {
                     field("URL")?.let { add { Website(it.value) } }
                 },
             )
+            Block(listOf { GroupLine(model, entry, details.path) })
             Block(others.map { f -> { if (f.secret) Secret(f.key, entry.id, f.key) else Plain(f.key, f.value) } })
             Block(
                 buildList<@Composable () -> Unit> {
@@ -94,6 +97,31 @@ fun EntryScreen(entry: Entry, onBack: () -> Unit) {
             Column(Modifier.padding(start = 4.dp, bottom = 24.dp)) {
                 for ((label, time) in dates) {
                     Text("${stringResource(label)}: ${format.format(Date(time * 1000))}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GroupLine(model: AppModel, entry: Entry, path: List<String>) {
+    val root = model.root ?: return
+    var choosing by remember { mutableStateOf(false) }
+    Value(stringResource(R.string.group), path.joinToString(" / ").ifEmpty { root.name }, onClick = { if (!model.saving) choosing = true }) {
+        Box(Modifier.padding(end = 4.dp).size(48.dp), contentAlignment = Alignment.Center) {
+            if (model.saving) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+            else Icon(painterResource(R.drawable.expand_more), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (choosing) ModalBottomSheet({ choosing = false }) {
+        Text(stringResource(R.string.move_to), Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+        LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
+            items(root.lines(), { (g, _) -> g.id }) { (g, depth) ->
+                val here = g.entries.any { it.id == entry.id }
+                MenuLine(g.icon, g.name, g.sorted.size, depth, here) {
+                    choosing = false
+                    if (!here) model.move(entry, g)
                 }
             }
         }

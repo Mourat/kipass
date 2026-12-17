@@ -93,6 +93,15 @@ pub extern "system" fn Java_org_kipass_android_Native_icon(mut env: JNIEnv, _: J
     byte_array(&env, png)
 }
 
+/// The new file, or null when the change is not possible. The open database stays as it is.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_moveEntry(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, entry: JString, group: JString, now: jlong) -> jbyteArray {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    let (entry, group) = (arg(&mut env, &entry), arg(&mut env, &group));
+    let new = catch_unwind(|| crate::move_entry(&data, &key, &entry, &group, now));
+    byte_array(&env, new.ok().and_then(Result::ok))
+}
+
 fn bytes(env: &JNIEnv, a: &JByteArray) -> Option<Vec<u8>> {
     if a.is_null() { None } else { env.convert_byte_array(a).ok() }
 }

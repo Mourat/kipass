@@ -1,7 +1,7 @@
 //! Runs on databases made here, with made-up passwords.
 
 use kdbx::{CompositeKey, Database, Error};
-use kipass_core::Vault;
+use kipass_core::{move_entry, Vault};
 
 fn demo() -> Vec<u8> {
     let mut db = Database::new(4, "Demo");
@@ -50,4 +50,18 @@ fn tells_a_wrong_password_from_a_damaged_file() {
     assert!(matches!(Vault::open(&data, Some("no"), None), Err(Error::WrongKey)));
     assert!(!matches!(Vault::open(&data[..data.len() / 2], Some("demo"), None), Ok(_) | Err(Error::WrongKey)));
     assert!(matches!(Vault::open(b"hello", Some("demo"), None), Err(Error::Format(_))));
+}
+
+#[test]
+fn moves_an_entry_and_keeps_the_rest() {
+    let file = demo();
+    let old = Vault::open(&file, Some("demo"), None).unwrap();
+    let (id, root) = (old.search("банк", 0).remove(0), old.tree()["root"]["id"].as_str().unwrap().to_string());
+    let data = move_entry(&file, &old.key(), &id, &root, 0).unwrap();
+    let new = Vault::open(&data, Some("demo"), None).unwrap();
+    assert_eq!(new.entry(&id).unwrap()["path"], serde_json::json!([]));
+    assert_eq!(new.value(&id, "Password"), Some("s3cret"));
+    assert_eq!(new.entry(&id).unwrap()["fields"], old.entry(&id).unwrap()["fields"]);
+    assert!(move_entry(&data, &old.key(), &id, "no such group", 0).is_err());
+    assert!(move_entry(&data, &[7; 32], &id, &root, 0).is_err());
 }

@@ -98,4 +98,14 @@
     <string name="update">Обновить</string>
     <string name="chrome_row">Включить в Chrome</string>
     <string name="chrome_text">У Chrome свой переключатель: выберите в нём автозаполнение с помощью другого сервиса.</string>
+    <string name="group">Группа</string>
+    <string name="move_to">Переместить в группу</string>
+    <string name="moved">Перемещено в группу «%s»</string>
+    <string name="save_unreachable">Файл базы сейчас недоступен, поэтому изменить его нельзя.</string>
+    <string name="save_failed">Изменение не сохранено. База осталась прежней.</string>
+    <string name="save_unknown">Хранилище не подтвердило изменение. Проверьте запись позже.</string>
+    <string name="read_only">Это хранилище не разрешает KiPass изменять файл.</string>
+    <string name="allow_writing">Разрешите изменения</string>
+    <string name="allow_writing_text">До сих пор KiPass мог только читать файл. Чтобы разрешить изменения, выберите тот же файл ещё раз: %s</string>
+    <string name="choose_file">Выбрать файл</string>
 </resources>

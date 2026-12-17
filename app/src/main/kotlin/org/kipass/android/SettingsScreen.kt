@@ -8,8 +8,6 @@ import android.view.autofill.AutofillManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,7 +66,6 @@ fun SettingsScreen(model: AppModel) {
     var askDelay by remember { mutableStateOf(false) }
     var askIdle by remember { mutableStateOf(false) }
     var removePin by remember { mutableStateOf(false) }
-    val pickDatabase = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::choose) }
 
     // Looked at again after a visit to the system settings.
     var fillsIn by remember { mutableStateOf(false) }
@@ -131,7 +128,7 @@ fun SettingsScreen(model: AppModel) {
             )
             Part(
                 R.string.database,
-                listOf { Option(R.drawable.encrypted, model.databaseName.orEmpty(), stringResource(R.string.other_database), { pickDatabase.launch(arrayOf("*/*")) }) },
+                listOf { Option(R.drawable.encrypted, model.databaseName.orEmpty(), stringResource(R.string.other_database), { (activity as MainActivity).pickDatabase.launch(arrayOf("*/*")) }) },
             )
             val updater = model.updater
             Part(

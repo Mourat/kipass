@@ -3,6 +3,7 @@ package org.kipass.android
 import android.app.Application
 import android.net.Uri
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,7 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.crypto.Cipher
 
 /** The state of the app. It lives as long as the process; all functions are for the main thread. */
-class AppModel(app: Application) {
+class AppModel(private val app: Application) {
     val settings = Settings(app)
     val unlocker = QuickUnlock(app)
     val links = Links(app)
@@ -35,6 +36,13 @@ class AppModel(app: Application) {
         private set
     var busy by mutableStateOf(false)
         private set
+
+    /** A change is being written to the file. */
+    var saving by mutableStateOf(false)
+        private set
+
+    /** A change that waits until the user allows writing by choosing the file again. */
+    var waiting by mutableStateOf<(() -> Unit)?>(null)
 
     /** String resource of the last error on the unlock screen. */
     var error by mutableStateOf<Int?>(null)
@@ -116,6 +124,7 @@ class AppModel(app: Application) {
         usePassword = false
         offerPin = false
         settingsOpen = false
+        waiting = null
         Native.close()
         fetching = null
         if (shown) fetch()
@@ -130,6 +139,26 @@ class AppModel(app: Application) {
     // Opening
 
     fun choose(uri: Uri) {
+        val change = waiting
+        val key = Native.key()
+        waiting = null
+        if (uri == file.uri) sameFile(uri, change)
+        else if (change == null || key == null) otherFile(uri)
+        else scope.launch {
+            // The picker can give another address for the same file. Then it opens with the same key.
+            val data = withContext(Dispatchers.IO) { file.fetch(uri) }
+            val same = data != null && withContext(Dispatchers.Default) { Native.openSaved(data, key) } == null
+            if (root == null) Native.close()
+            if (same) sameFile(uri, change) else otherFile(uri)
+        }
+    }
+
+    private fun sameFile(uri: Uri, change: (() -> Unit)?) {
+        file.keep(uri)
+        if (root == null) fetch() else if (file.writable) change?.invoke() else if (change != null) say(R.string.read_only)
+    }
+
+    private fun otherFile(uri: Uri) {
         lock()
         forgetPin()
         links.clear()
@@ -200,6 +229,7 @@ class AppModel(app: Application) {
         var problem = open(used)
         if (problem == "DAMAGED" && used === fresh && saved != null) {
             // Probably caught in the middle of an upload.
+            if (!saving) file.repair()
             used = saved
             problem = open(used)
         }
@@ -219,6 +249,49 @@ class AppModel(app: Application) {
         }
         return null
     }
+
+    // Changing
+
+    /** The change goes into the file as it is now, so changes made on the computer stay. */
+    fun move(entry: Entry, to: Group) {
+        val key = Native.key()
+        if (saving || key == null) return
+        if (!file.writable) {
+            waiting = { move(entry, to) }
+            return
+        }
+        saving = true
+        // Not stopped by a lock: a file must not stay half written.
+        scope.launch {
+            try {
+                val before = withTimeoutOrNull(30_000) { fetch().await() } ?: return@launch say(R.string.save_unreachable)
+                val after = withContext(Dispatchers.Default) { Native.moveEntry(before, key, entry.id, to.id, now()) } ?: return@launch say(R.string.save_failed)
+                when (withContext(Dispatchers.IO) { file.replace(before, after) }) {
+                    true -> say(R.string.moved, to.name)
+                    false -> return@launch say(R.string.save_failed)
+                    null -> return@launch say(R.string.save_unknown)
+                }
+                if (root == null) {
+                    if (shown) fetch()
+                    return@launch
+                }
+                val tree = withContext(Dispatchers.Default) { if (Native.openSaved(after, key) == null) parseTree(Native.tree()!!) else null }
+                if (root == null) Native.close() else if (tree != null) show(tree)
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    /** Replaces the tree and keeps the place in it. */
+    private fun show(tree: Group) {
+        staleSince = null
+        root = tree
+        group = group?.let { old -> tree.lines().find { it.first.id == old.id }?.first }
+        entry = entry?.let { old -> tree.allEntries().find { it.id == old.id } }
+    }
+
+    private fun say(text: Int, vararg args: Any) = Toast.makeText(app, app.getString(text, *args), Toast.LENGTH_LONG).show()
 
     // PIN and fingerprint
 

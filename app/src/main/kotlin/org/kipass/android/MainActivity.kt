@@ -7,6 +7,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -14,8 +15,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
 
 /** No screenshots, no picture in the list of recent apps, no windows of other apps on top. Debug builds only ever open test databases. */
 fun Activity.protectScreen() {
@@ -25,6 +30,9 @@ fun Activity.protectScreen() {
 
 class MainActivity : ComponentActivity() {
     override fun onUserInteraction() = model.onTouched()
+
+    /** Here and not in a screen: the app can lock itself while the picker is open. */
+    val pickDatabase = registerForActivityResult(OpenDocument()) { it?.let(model::choose) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,17 +53,25 @@ class MainActivity : ComponentActivity() {
                                 val side = if (targetState != null) 1 else -1
                                 (slideInHorizontally { side * it / 6 } + fadeIn()) togetherWith (slideOutHorizontally { -side * it / 6 } + fadeOut())
                             },
+                            contentKey = { if (it is Entry) it.id else it },
                             label = "screen",
                         ) { shown ->
                             when (shown) {
                                 is Settings -> SettingsScreen(model)
                                 is Entry -> {
                                     BackHandler { model.entry = null }
-                                    EntryScreen(shown, onBack = { model.entry = null })
+                                    EntryScreen(model, shown, onBack = { model.entry = null })
                                 }
                                 else -> ListScreen(model, root)
                             }
                         }
+                        if (model.waiting != null) AlertDialog(
+                            { model.waiting = null },
+                            { TextButton({ pickDatabase.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.choose_file)) } },
+                            dismissButton = { TextButton({ model.waiting = null }) { Text(stringResource(R.string.cancel)) } },
+                            title = { Text(stringResource(R.string.allow_writing)) },
+                            text = { Text(stringResource(R.string.allow_writing_text, model.databaseName.orEmpty())) },
+                        )
                     }
                 }
             }

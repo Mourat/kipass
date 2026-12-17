@@ -99,4 +99,14 @@
     <string name="update">Update</string>
     <string name="chrome_row">Turn on in Chrome</string>
     <string name="chrome_text">Chrome has a switch of its own: “Autofill using another service”.</string>
+    <string name="group">Group</string>
+    <string name="move_to">Move to group</string>
+    <string name="moved">Moved to “%s”</string>
+    <string name="save_unreachable">The database file cannot be reached now, so it cannot be changed.</string>
+    <string name="save_failed">The change was not saved. The database is as it was.</string>
+    <string name="save_unknown">The storage has not confirmed the change. Look at the entry again later.</string>
+    <string name="read_only">This storage does not let KiPass change the file.</string>
+    <string name="allow_writing">Allow changes</string>
+    <string name="allow_writing_text">So far KiPass could only read the file. To allow changes, choose the same file again: %s</string>
+    <string name="choose_file">Choose the file</string>
 </resources>

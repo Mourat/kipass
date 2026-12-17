@@ -6,6 +6,9 @@ import org.json.JSONObject
 class IconRef(val id: Int, val custom: String?)
 
 class Group(val id: String, val name: String, val icon: IconRef, val groups: List<Group>, val entries: List<Entry>) {
+    /** This group and all groups inside it with their depth, from top to bottom. */
+    fun lines(depth: Int = 0): List<Pair<Group, Int>> = listOf(this to depth) + groups.flatMap { it.lines(depth + 1) }
+
     fun allEntries(): List<Entry> = entries + groups.flatMap { it.allEntries() }
 
     /** The entries of this group and the groups inside it, by title. */
