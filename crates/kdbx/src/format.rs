@@ -493,9 +493,8 @@ impl Database {
         }
     }
 
-    /// Encrypt and write the database to `path`. The result is opened again and compared with
-    /// the database before the old file is touched; the old file is kept as `<name>.bak`.
-    pub fn save_to(&self, key: &CompositeKey, path: &std::path::Path) -> Result<(), Error> {
+    /// Encrypt the database, then open the result again and compare it with the database.
+    pub fn to_checked_bytes(&self, key: &CompositeKey) -> Result<Vec<u8>, Error> {
         let bytes = self.to_bytes(key)?;
         let back = Database::open(&bytes, key)?;
         let strip = |d: &Database| {
@@ -508,7 +507,13 @@ impl Database {
         if strip(&back) != strip(self) || back.binaries != self.binaries {
             return Err(Error::format("the saved data does not match the database; nothing was written"));
         }
-        write_file_safely(path, &bytes)
+        Ok(bytes)
+    }
+
+    /// Write the database to `path`. The old file is touched only after the check of
+    /// [`Database::to_checked_bytes`]; it is kept as `<name>.bak`.
+    pub fn save_to(&self, key: &CompositeKey, path: &std::path::Path) -> Result<(), Error> {
+        write_file_safely(path, &self.to_checked_bytes(key)?)
     }
 
     /// A new, empty database. KDBX 4 uses AES-256 and Argon2d, KDBX 3 uses AES-256 and AES-KDF.
