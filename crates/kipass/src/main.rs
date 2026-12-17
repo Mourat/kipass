@@ -789,6 +789,11 @@ impl Ui {
         *self.open.borrow_mut() = Some(OpenDb { path, db, key, groups: Vec::new(), dirty: false, disk });
         self.refresh(None, None);
         self.update_title();
+        // In an idle callback: the main window is insensitive until the one queued by the closed key prompt has run.
+        let quick = self.quick.clone();
+        glib::idle_add_local_once(move || {
+            quick.grab_focus();
+        });
         if let Some(title) = self.pending_autotype.borrow_mut().take() {
             // Unlocked for a hotkey auto-type: step aside so the target window gets the focus back.
             self.win.minimize();
