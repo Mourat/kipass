@@ -1,4 +1,5 @@
 import org.gradle.process.ExecOperations
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
@@ -7,6 +8,9 @@ plugins {
 }
 
 val appVersion = providers.gradleProperty("kipass.version").get()
+
+// Not in the repository: without it the release build is not signed.
+val signing = Properties().apply { rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
 
 android {
     namespace = "org.kipass.android"
@@ -23,8 +27,21 @@ android {
         // 0.1.0 -> 100, 1.2.3 -> 10203
         versionCode = appVersion.split(".").fold(0) { n, part -> n * 100 + part.toInt() }
     }
+    signingConfigs {
+        if (signing.isNotEmpty()) create("release") {
+            storeFile = rootProject.file(signing.getProperty("file"))
+            storePassword = signing.getProperty("password")
+            keyAlias = "kipass"
+            keyPassword = signing.getProperty("password")
+        }
+    }
     buildTypes {
+        all {
+            // Another address is for testing the update: -Pkipass.releases=http://localhost:8000
+            buildConfigField("String", "RELEASES", "\"${providers.gradleProperty("kipass.releases").getOrElse("https://github.com/Mourat/kipass-android/releases")}\"")
+        }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -43,6 +60,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 /** Builds the Rust library for every phone architecture. Needs `rustup target add` for the three targets. */

@@ -10,14 +10,28 @@ use serde_json::{json, Value};
 pub struct Vault {
     db: Database,
     root: Group,
+    key: CompositeKey,
 }
 
 impl Vault {
     pub fn open(data: &[u8], password: Option<&str>, key_file: Option<&[u8]>) -> Result<Vault, Error> {
-        let key = CompositeKey::new(password, key_file)?;
+        Vault::open_with(data, CompositeKey::new(password, key_file)?)
+    }
+
+    /// Opens with a key from [`Vault::key`].
+    pub fn open_saved(data: &[u8], key: &[u8]) -> Result<Vault, Error> {
+        Vault::open_with(data, CompositeKey::from_bytes(key)?)
+    }
+
+    fn open_with(data: &[u8], key: CompositeKey) -> Result<Vault, Error> {
         let db = Database::open(data, &key)?;
         let root = db.root_group().ok_or_else(|| Error::Format("no root group".into()))?;
-        Ok(Vault { db, root })
+        Ok(Vault { db, root, key })
+    }
+
+    /// The key of this database, for the PIN and fingerprint unlock. As secret as the master password.
+    pub fn key(&self) -> Vec<u8> {
+        self.key.to_bytes()
     }
 
     /// Groups and entries without any protected value.

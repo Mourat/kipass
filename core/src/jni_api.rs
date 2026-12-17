@@ -17,14 +17,28 @@ fn open_vault() -> MutexGuard<'static, Option<Vault>> {
 /// Returns null on success, otherwise what went wrong: WRONG_KEY, UNSUPPORTED or DAMAGED.
 #[no_mangle]
 pub extern "system" fn Java_org_kipass_android_Native_open(env: JNIEnv, _: JClass, data: JByteArray, password: JByteArray, key_file: JByteArray) -> jstring {
-    let bytes = |a: &JByteArray| if a.is_null() { None } else { env.convert_byte_array(a).ok() };
-    let (data, password, key_file) = (bytes(&data).unwrap_or_default(), bytes(&password), bytes(&key_file));
-    // A damaged file must not take the whole app down.
-    let result = catch_unwind(AssertUnwindSafe(|| {
+    let (data, password, key_file) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &password), bytes(&env, &key_file));
+    keep(&env, || {
         let password = password.map(|p| String::from_utf8(p).map_err(|_| Error::WrongKey)).transpose()?;
         Vault::open(&data, password.as_deref(), key_file.as_deref())
-    }));
-    let error = match result {
+    })
+}
+
+/// The same with a key that `key` gave earlier.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_openSaved(env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray) -> jstring {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    keep(&env, || Vault::open_saved(&data, &key))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_key(env: JNIEnv, _: JClass) -> jbyteArray {
+    byte_array(&env, open_vault().as_ref().map(|v| v.key()))
+}
+
+fn keep(env: &JNIEnv, open: impl FnOnce() -> Result<Vault, Error>) -> jstring {
+    // A damaged file must not take the whole app down.
+    let error = match catch_unwind(AssertUnwindSafe(open)) {
         Ok(Ok(v)) => {
             *open_vault() = Some(v);
             return std::ptr::null_mut();
@@ -33,7 +47,7 @@ pub extern "system" fn Java_org_kipass_android_Native_open(env: JNIEnv, _: JClas
         Ok(Err(Error::Unsupported(_))) => "UNSUPPORTED",
         _ => "DAMAGED",
     };
-    string(&env, Some(error))
+    string(env, Some(error))
 }
 
 #[no_mangle]
@@ -76,7 +90,15 @@ pub extern "system" fn Java_org_kipass_android_Native_totp(mut env: JNIEnv, _: J
 pub extern "system" fn Java_org_kipass_android_Native_icon(mut env: JNIEnv, _: JClass, id: JString) -> jbyteArray {
     let id = arg(&mut env, &id);
     let png = open_vault().as_ref().and_then(|v| v.icon(&id));
-    png.and_then(|p| env.byte_array_from_slice(&p).ok()).map_or(std::ptr::null_mut(), |a| a.into_raw())
+    byte_array(&env, png)
+}
+
+fn bytes(env: &JNIEnv, a: &JByteArray) -> Option<Vec<u8>> {
+    if a.is_null() { None } else { env.convert_byte_array(a).ok() }
+}
+
+fn byte_array(env: &JNIEnv, data: Option<Vec<u8>>) -> jbyteArray {
+    data.and_then(|d| env.byte_array_from_slice(&d).ok()).map_or(std::ptr::null_mut(), |a| a.into_raw())
 }
 
 fn arg(env: &mut JNIEnv, s: &JString) -> String {

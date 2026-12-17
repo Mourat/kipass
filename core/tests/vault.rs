@@ -38,6 +38,13 @@ fn shows_names_but_never_secrets() {
 }
 
 #[test]
+fn opens_with_a_saved_key() {
+    let key = Vault::open(&demo(), Some("demo"), None).unwrap().key();
+    assert!(Vault::open_saved(&demo(), &key).is_ok());
+    assert!(matches!(Vault::open_saved(&demo(), &[7; 32]), Err(Error::WrongKey)));
+}
+
+#[test]
 fn tells_a_wrong_password_from_a_damaged_file() {
     let data = demo();
     assert!(matches!(Vault::open(&data, Some("no"), None), Err(Error::WrongKey)));

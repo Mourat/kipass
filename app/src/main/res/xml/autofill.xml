@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Browsers that may not support autofill by themselves; Android then helps out. Keep in step with Form.kt. -->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="org.kipass.android.MainActivity">
+    <compatibility-package
+        android:name="com.android.chrome"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.chrome.beta"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.sec.android.app.sbrowser"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.brave.browser"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.microsoft.emmx"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.opera.browser"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.opera.mini.native"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.vivaldi.browser"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.duckduckgo.mobile.android"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.yandex.browser"
+        android:maxLongVersionCode="10000000000" />
+    <compatibility-package
+        android:name="com.ecosia.android"
+        android:maxLongVersionCode="10000000000" />
+</autofill-service>

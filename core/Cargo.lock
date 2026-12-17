@@ -307,7 +307,7 @@ dependencies = [
 [[package]]
 name = "kdbx"
 version = "0.1.0"
-source = "git+https://github.com/Mourat/kipass?rev=703abe958f8889b40e10525014486888d564b4e7#703abe958f8889b40e10525014486888d564b4e7"
+source = "git+https://github.com/Mourat/kipass?rev=cf2befdecd535c045c28a73b8e3e369050d8aeca#cf2befdecd535c045c28a73b8e3e369050d8aeca"
 dependencies = [
  "aes",
  "argon2",

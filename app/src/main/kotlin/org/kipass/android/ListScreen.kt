@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -50,15 +52,18 @@ import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 
+/** The list is open to choose an entry for another app or a site named [place]. */
+class Picker(val place: String, val fitting: List<Entry>, val onPick: (Entry) -> Unit)
+
 /** Search box on top; below it the search results, or the groups and entries of the current group. */
 @Composable
-fun ListScreen(model: AppModel, root: Group) {
+fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalFocusManager.current
     // The search box gets the focus once after unlocking, not on every return from an entry.
     var focused by rememberSaveable(root.id) { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!focused) focus.requestFocus()
+        if (!focused && picker?.fitting.isNullOrEmpty()) focus.requestFocus()
         focused = true
     }
     val group = model.path.lastOrNull() ?: root
@@ -88,8 +93,10 @@ fun ListScreen(model: AppModel, root: Group) {
                     unfocusedIndicatorColor = Color.Transparent,
                 ),
             )
+            if (picker == null) IconButton({ keyboard.clearFocus(); model.settingsOpen = true }) { Icon(painterResource(R.drawable.settings), stringResource(R.string.settings)) }
             IconButton(model::lock) { Icon(painterResource(R.drawable.lock), stringResource(R.string.lock)) }
         }
+        if (picker == null) UpdateNotice(model.updater)
         model.staleSince?.let {
             val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
             Surface(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer) {
@@ -97,7 +104,7 @@ fun ListScreen(model: AppModel, root: Group) {
             }
         }
 
-        val openEntry = { e: Entry -> keyboard.clearFocus(); model.entry = e }
+        val openEntry = picker?.onPick ?: { e: Entry -> keyboard.clearFocus(); model.entry = e }
         // A new list starts from the top, but the place is kept after a visit to an entry.
         val place = if (searching) "?" + model.query else group.id
         val state = rememberSaveable(place, saver = LazyListState.Saver) { LazyListState() }
@@ -105,8 +112,12 @@ fun ListScreen(model: AppModel, root: Group) {
             if (searching) {
                 val found = model.found()
                 if (found.isEmpty()) message(R.string.nothing_found)
-                entries(found, openEntry)
+                entries(found, openEntry, picker == null)
             } else {
+                if (picker != null && model.path.isEmpty()) {
+                    item { Text(stringResource(if (picker.fitting.isEmpty()) R.string.fill_choose else R.string.fill_for, picker.place), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium) }
+                    entries(picker.fitting, openEntry, copy = false, key = "fitting")
+                }
                 if (model.path.isNotEmpty()) item {
                     Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton({ model.path.removeAt(model.path.lastIndex) }) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
@@ -123,19 +134,19 @@ fun ListScreen(model: AppModel, root: Group) {
                     }
                 }
                 if (group.entries.isNotEmpty() && group.groups.isNotEmpty()) header(R.string.entries)
-                entries(group.entries, openEntry)
+                entries(group.entries, openEntry, picker == null)
                 if (group.groups.isEmpty() && group.entries.isEmpty()) message(R.string.empty_group)
             }
         }
     }
 }
 
-private fun LazyListScope.entries(list: List<Entry>, open: (Entry) -> Unit) = itemsIndexed(list, { _, e -> e.id }) { i, e ->
+private fun LazyListScope.entries(list: List<Entry>, open: (Entry) -> Unit, copy: Boolean, key: String = "") = itemsIndexed(list, { _, e -> key + e.id }) { i, e ->
     val context = LocalContext.current
     val expired = e.expiry != null && e.expiry < now()
     val subtitle = listOfNotNull(stringResource(R.string.expired).takeIf { expired }, e.user.ifEmpty { e.url }.ifEmpty { null }).joinToString(" · ")
     Line(i, list.size, e.icon, e.title.ifEmpty { stringResource(R.string.no_title) }, subtitle, MaterialTheme.colorScheme.secondaryContainer, { open(e) }) {
-        IconButton({ copySecret(context, Native.value(e.id, "Password").orEmpty()) }, Modifier.padding(end = 4.dp)) {
+        if (copy) IconButton({ copySecret(context, Native.value(e.id, "Password").orEmpty()) }, Modifier.padding(end = 4.dp)) {
             Icon(painterResource(R.drawable.content_copy), stringResource(R.string.copy_password), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -168,6 +179,26 @@ private fun Line(i: Int, count: Int, icon: IconRef, title: String, subtitle: Str
                 }
             }
             trailing()
+        }
+    }
+}
+
+@Composable
+private fun UpdateNotice(updater: Updater) {
+    val version = updater.version ?: return
+    Surface(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+        Column {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                val text = when (updater.state) {
+                    Updater.State.LOADING -> R.string.downloading
+                    Updater.State.INSTALLING -> R.string.installing
+                    Updater.State.FAILED -> R.string.update_failed
+                    else -> R.string.new_version
+                }
+                Text(stringResource(text, version), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                if (updater.state != Updater.State.LOADING) TextButton(updater::install) { Text(stringResource(R.string.update)) }
+            }
+            if (updater.state == Updater.State.LOADING) LinearProgressIndicator({ updater.progress }, Modifier.fillMaxWidth())
         }
     }
 }

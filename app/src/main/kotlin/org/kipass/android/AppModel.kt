@@ -2,22 +2,33 @@ package org.kipass.android
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import javax.crypto.Cipher
 
-class AppModel(app: Application) : AndroidViewModel(app) {
+/** The state of the app. It lives as long as the process; all functions are for the main thread. */
+class AppModel(app: Application) {
+    val settings = Settings(app)
+    val unlocker = QuickUnlock(app)
+    val links = Links(app)
+    val updater = Updater(app)
+
     private val file = DatabaseFile(app)
+    private val scope = MainScope()
     private var fetching: Deferred<ByteArray?>? = null
+    private var opening: Job? = null
 
     var databaseName by mutableStateOf(if (file.chosen) file.name else null)
         private set
@@ -29,28 +40,88 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** String resource of the last error on the unlock screen. */
     var error by mutableStateOf<Int?>(null)
 
+    var pinSet by mutableStateOf(unlocker.pinSet)
+        private set
+    var fingerprintSet by mutableStateOf(unlocker.fingerprintSet)
+        private set
+
+    /** The user chose to type the master password although there is a PIN. */
+    var usePassword by mutableStateOf(false)
+
+    /** Ask for a new PIN before the list is shown. */
+    var offerPin by mutableStateOf(false)
+
     /** The open database; null while it is locked. */
     var root by mutableStateOf<Group?>(null)
         private set
 
     /** When the shown copy was saved, if the file itself could not be read. */
     var staleSince by mutableStateOf<Long?>(null)
+        private set
     var query by mutableStateOf("")
 
     /** Groups the user went into, from the root down. */
     val path = mutableStateListOf<Group>()
     var entry by mutableStateOf<Entry?>(null)
+    var settingsOpen by mutableStateOf(false)
 
-    init {
-        if (file.chosen) fetch()
+    // Hiding and locking
+
+    private var shown = false
+
+    /** Null while the app is visible; a turn of the screen does not count as hiding. */
+    private var hiddenAt: Long? = null
+    private var lockTimer: Job? = null
+
+    fun onShown() {
+        shown = true
+        lockTimer?.cancel()
+        // Android may have paused the app together with the timer.
+        val tooLong = hiddenAt?.let { SystemClock.elapsedRealtime() - it >= settings.lockDelay * 1000L } ?: false
+        hiddenAt = null
+        if (root != null && tooLong) lock()
+        else if (root == null && !busy) fetch()
+        updater.checkDaily(settings.checkUpdates)
     }
+
+    fun onHidden() {
+        shown = false
+        hiddenAt = SystemClock.elapsedRealtime()
+        lockTimer = scope.launch {
+            delay(settings.lockDelay * 1000L)
+            lock()
+        }
+    }
+
+    fun lock() {
+        opening?.cancel()
+        root = null
+        goHome()
+        staleSince = null
+        error = null
+        usePassword = false
+        offerPin = false
+        settingsOpen = false
+        Native.close()
+        fetching = null
+        if (shown) fetch()
+    }
+
+    fun goHome() {
+        entry = null
+        path.clear()
+        query = ""
+    }
+
+    // Opening
 
     fun choose(uri: Uri) {
         lock()
+        forgetPin()
+        links.clear()
         file.choose(uri)
         databaseName = file.name
         keyFileName = null
-        error = null
         fetch()
     }
 
@@ -59,34 +130,64 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         keyFileName = file.keyFileName
     }
 
-    /** Starts early, while the user types the password: TeleDisk or Google Drive may have to download the file. */
-    private fun fetch() {
-        fetching = viewModelScope.async(Dispatchers.IO) { file.fetch() }
+    /** Starts early, while the user types: TeleDisk or Google Drive may have to download the file. */
+    private fun fetch(): Deferred<ByteArray?> = scope.async(Dispatchers.IO) { if (file.chosen) file.fetch() else null }.also { fetching = it }
+
+    fun open(password: String) = opening {
+        val keyFile = if (file.keyFileName == null) null else file.keyFile() ?: return@opening R.string.error_key_file
+        val secret = password.takeIf { it.isNotEmpty() || keyFile == null }?.toByteArray()
+        val problem = load { Native.open(it, secret, keyFile) }
+        if (problem == null) withContext(Dispatchers.Main) {
+            unlocker.resetAttempts()
+            offerPin = !pinSet && !settings.pinDeclined
+        }
+        problem
     }
 
-    fun open(password: String) {
-        if (busy) return
-        busy = true
-        error = null
-        viewModelScope.launch {
-            error = withContext(Dispatchers.Default) { tryOpen(password) }
-            if (error != null) fetch()
-            busy = false
+    fun openWithPin(pin: String) = opening {
+        val key = unlocker.openWithPin(pin)
+        if (key != null) loadSaved(key)
+        else if (unlocker.pinSet) R.string.pin_wrong
+        else {
+            withContext(Dispatchers.Main) { pinForgotten() }
+            R.string.pin_gone
         }
     }
 
-    private suspend fun tryOpen(password: String): Int? {
-        val saved = file.saved()
-        val fresh = fetching?.let { f -> if (saved == null) f.await() else withTimeoutOrNull(10_000) { f.await() } }
-        val keyFile = if (file.keyFileName == null) null else file.keyFile() ?: return R.string.error_key_file
-        val secret = password.takeIf { it.isNotEmpty() || keyFile == null }?.toByteArray()
+    fun openWithFingerprint(cipher: Cipher) = opening { unlocker.openWithFingerprint(cipher)?.let { loadSaved(it) } }
 
+    private fun opening(work: suspend () -> Int?) {
+        if (busy) return
+        busy = true
+        error = null
+        opening = scope.launch {
+            try {
+                error = withContext(Dispatchers.Default) { work() }
+                if (error == R.string.error_unreachable || error == R.string.error_damaged) fetch()
+            } finally {
+                busy = false
+                // Locked in the meantime, for example by the screen going off.
+                if (root == null) Native.close()
+            }
+        }
+    }
+
+    private suspend fun loadSaved(key: ByteArray): Int? {
+        val problem = load { Native.openSaved(it, key) }
+        if (problem != R.string.error_wrong_key) return problem
+        withContext(Dispatchers.Main) { forgetPin() }
+        return R.string.master_password_changed
+    }
+
+    private suspend fun load(open: (ByteArray) -> String?): Int? {
+        val saved = file.saved()
+        val fresh = (fetching ?: fetch()).let { f -> if (saved == null) f.await() else withTimeoutOrNull(6_000) { f.await() } }
         var used = fresh ?: saved ?: return R.string.error_unreachable
-        var problem = Native.open(used, secret, keyFile)
+        var problem = open(used)
         if (problem == "DAMAGED" && used === fresh && saved != null) {
             // Probably caught in the middle of an upload.
             used = saved
-            problem = Native.open(used, secret, keyFile)
+            problem = open(used)
         }
         when (problem) {
             null -> {}
@@ -98,19 +199,43 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val tree = parseTree(Native.tree()!!)
         withContext(Dispatchers.Main) {
             staleSince = if (used === fresh) null else file.savedAt
+            usePassword = false
             root = tree
         }
         return null
     }
 
-    fun lock() {
-        root = null
-        entry = null
-        path.clear()
-        query = ""
-        staleSince = null
-        Native.close()
-        if (file.chosen) fetch()
+    // PIN and fingerprint
+
+    fun setPin(pin: String) {
+        val key = Native.key() ?: return
+        scope.launch {
+            withContext(Dispatchers.Default) { unlocker.setPin(pin, key) }
+            pinSet = true
+            offerPin = false
+        }
+    }
+
+    fun saveFingerprint(cipher: Cipher) {
+        unlocker.saveFingerprint(cipher, Native.key() ?: return)
+        fingerprintSet = true
+    }
+
+    fun forgetFingerprint() {
+        unlocker.forgetFingerprint()
+        fingerprintSet = false
+    }
+
+    fun forgetPin() {
+        unlocker.forget()
+        pinForgotten()
+    }
+
+    private fun pinForgotten() {
+        pinSet = false
+        fingerprintSet = false
+        // It is gone, but the user did want one: offer it again.
+        settings.pinDeclined = false
     }
 
     /** Entries for the quick search, in the order of the tree. */

@@ -1,5 +1,6 @@
 package org.kipass.android
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +59,7 @@ fun UnlockScreen(model: AppModel) {
         verticalArrangement = Arrangement.Center,
     ) {
         val name = model.databaseName
-        IconBadge(IconRef(if (name == null) 0 else 51 + 1, null), 88.dp, MaterialTheme.colorScheme.primaryContainer)
+        IconBadge(IconRef(if (name == null) 0 else 52, null), 88.dp, MaterialTheme.colorScheme.primaryContainer)
         Spacer(Modifier.height(20.dp))
         Text(name ?: stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         if (name == null) {
@@ -124,6 +125,11 @@ fun UnlockScreen(model: AppModel) {
             if (model.busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp) else Text(stringResource(R.string.open))
         }
         Spacer(Modifier.height(4.dp))
+        if (model.pinSet) {
+            val back = { model.error = null; model.usePassword = false }
+            BackHandler(onBack = back)
+            TextButton(back, enabled = !model.busy) { Text(stringResource(R.string.use_pin)) }
+        }
         TextButton({ pickDatabase.launch(any) }, enabled = !model.busy) { Text(stringResource(R.string.other_database)) }
     }
 }

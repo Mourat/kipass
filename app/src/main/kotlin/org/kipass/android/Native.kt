@@ -8,6 +8,12 @@ object Native {
 
     /** Null on success, otherwise WRONG_KEY, UNSUPPORTED or DAMAGED. Slow by design: the key derivation. */
     external fun open(data: ByteArray, password: ByteArray?, keyFile: ByteArray?): String?
+
+    /** The same with a key from [key]. */
+    external fun openSaved(data: ByteArray, key: ByteArray): String?
+
+    /** The key of the open database, as secret as the master password. */
+    external fun key(): ByteArray?
     external fun close()
     external fun tree(): String?
     external fun search(text: String, now: Long): String?

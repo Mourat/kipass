@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 jni = { version = "0.21.1", default-features = false }
 # The same reader as in KiPass for Linux.
-kdbx = { git = "https://github.com/Mourat/kipass", rev = "703abe958f8889b40e10525014486888d564b4e7" }
+kdbx = { git = "https://github.com/Mourat/kipass", rev = "cf2befdecd535c045c28a73b8e3e369050d8aeca" }
 serde_json = "1"
 
 [profile.release]

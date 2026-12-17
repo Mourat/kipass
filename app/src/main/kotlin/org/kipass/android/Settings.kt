@@ -1,0 +1,34 @@
+package org.kipass.android
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.edit
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** Seconds after leaving the app; 0 means at once. */
+    var lockDelay by saved(60)
+    var lockOnScreenOff by saved(true)
+    var checkUpdates by saved(true)
+
+    /** The user does not want a PIN; do not ask after every unlock. */
+    var pinDeclined by saved(false)
+
+    private fun <T : Any> saved(default: T) = Saved(prefs, default)
+
+    private class Saved<T : Any>(val prefs: SharedPreferences, val default: T) : ReadWriteProperty<Settings, T> {
+        private val state = mutableStateOf<T?>(null)
+
+        @Suppress("UNCHECKED_CAST")
+        override fun getValue(thisRef: Settings, property: KProperty<*>): T = state.value ?: prefs.all[property.name] as T? ?: default
+
+        override fun setValue(thisRef: Settings, property: KProperty<*>, value: T) {
+            state.value = value
+            prefs.edit { if (value is Int) putInt(property.name, value) else putBoolean(property.name, value as Boolean) }
+        }
+    }
+}

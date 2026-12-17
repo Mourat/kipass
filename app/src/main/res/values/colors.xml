@@ -1,3 +1,5 @@
 <resources>
     <color name="ic_launcher_background">#1F6586</color>
+    <!-- The line under a login field in other apps. -->
+    <color name="line_text">#1B1B1F</color>
 </resources>
