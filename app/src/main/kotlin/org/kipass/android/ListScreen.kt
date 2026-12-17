@@ -15,25 +15,32 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,13 +56,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
 /** The list is open to choose an entry for another app or a site named [place]. */
 class Picker(val place: String, val fitting: List<Entry>, val onPick: (Entry) -> Unit)
 
-/** Search box on top; below it the search results, or the groups and entries of the current group. */
+/** Search box on top; below it the search results, or the entries of the chosen group. The groups are in a side menu. */
 @Composable
 fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
     val focus = remember { FocusRequester() }
@@ -66,13 +74,26 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
         if (!focused && picker?.fitting.isNullOrEmpty()) focus.requestFocus()
         focused = true
     }
-    val group = model.path.lastOrNull() ?: root
+    val group = model.group
     val searching = model.query.isNotBlank()
-    BackHandler(searching || model.path.isNotEmpty()) {
-        if (searching) model.query = "" else model.path.removeAt(model.path.lastIndex)
+    val menu = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    BackHandler(menu.isOpen || searching || group != null) {
+        if (menu.isOpen) scope.launch { menu.close() } else if (searching) model.query = "" else model.group = null
     }
+    // The menu can also be pulled out with a finger while the keyboard is open.
+    LaunchedEffect(menu.targetValue) { if (menu.targetValue == DrawerValue.Open) keyboard.clearFocus() }
 
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    ModalNavigationDrawer(
+        drawerState = menu,
+        drawerContent = {
+            GroupMenu(model.databaseName.orEmpty(), root, group) {
+                model.group = it
+                model.query = ""
+                scope.launch { menu.close() }
+            }
+        },
+    ) { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 model.query,
@@ -81,7 +102,7 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
                 placeholder = { Text(stringResource(R.string.search)) },
                 singleLine = true,
                 shape = CircleShape,
-                leadingIcon = { Icon(painterResource(R.drawable.search), null) },
+                leadingIcon = { IconButton({ scope.launch { menu.open() } }) { Icon(painterResource(R.drawable.menu), stringResource(R.string.groups)) } },
                 trailingIcon = if (model.query.isEmpty()) null else {
                     { IconButton({ model.query = "" }) { Icon(painterResource(R.drawable.close), stringResource(R.string.clear)) } }
                 },
@@ -106,7 +127,7 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
 
         val openEntry = picker?.onPick ?: { e: Entry -> keyboard.clearFocus(); model.entry = e }
         // A new list starts from the top, but the place is kept after a visit to an entry.
-        val place = if (searching) "?" + model.query else group.id
+        val place = if (searching) "?" + model.query else group?.id.orEmpty()
         val state = rememberSaveable(place, saver = LazyListState.Saver) { LazyListState() }
         LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (searching) {
@@ -114,32 +135,52 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
                 if (found.isEmpty()) message(R.string.nothing_found)
                 entries(found, openEntry, picker == null)
             } else {
-                if (picker != null && model.path.isEmpty()) {
+                if (picker != null && group == null) {
                     item { Text(stringResource(if (picker.fitting.isEmpty()) R.string.fill_choose else R.string.fill_for, picker.place), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium) }
                     entries(picker.fitting, openEntry, copy = false, key = "fitting")
                 }
-                if (model.path.isNotEmpty()) item {
-                    Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton({ model.path.removeAt(model.path.lastIndex) }) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
-                        Text(group.name, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                item {
+                    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(group?.name ?: stringResource(R.string.all_entries), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (group != null) IconButton({ model.group = null }) { Icon(painterResource(R.drawable.close), stringResource(R.string.all_entries)) }
                     }
                 }
-                if (group.groups.isNotEmpty()) {
-                    header(R.string.groups)
-                    itemsIndexed(group.groups, { _, g -> g.id }) { i, g ->
-                        Line(i, group.groups.size, g.icon, g.name, null, MaterialTheme.colorScheme.tertiaryContainer, { keyboard.clearFocus(); model.path += g }) {
-                            Text(g.allEntries().size.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                            Icon(painterResource(R.drawable.chevron_right), null, Modifier.padding(start = 4.dp, end = 12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                if (group.entries.isNotEmpty() && group.groups.isNotEmpty()) header(R.string.entries)
-                entries(group.entries, openEntry, picker == null)
-                if (group.groups.isEmpty() && group.entries.isEmpty()) message(R.string.empty_group)
+                val shown = (group ?: root).sorted
+                if (shown.isEmpty()) message(R.string.empty_group)
+                entries(shown, openEntry, picker == null)
             }
         }
+    } } }
+}
+
+/** The tree of groups, all levels open. */
+@Composable
+private fun GroupMenu(title: String, root: Group, chosen: Group?, choose: (Group?) -> Unit) = ModalDrawerSheet {
+    val lines = remember(root) {
+        buildList {
+            fun add(g: Group, depth: Int) {
+                add(g to depth)
+                g.groups.forEach { add(it, depth + 1) }
+            }
+            root.groups.forEach { add(it, 0) }
+        }
+    }
+    LazyColumn(contentPadding = PaddingValues(12.dp)) {
+        item { Text(title, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        item { MenuLine(IconRef(57, null), stringResource(R.string.all_entries), root.sorted.size, 0, chosen == null) { choose(null) } }
+        items(lines, { (g, _) -> g.id }) { (g, depth) -> MenuLine(g.icon, g.name, g.sorted.size, depth, g == chosen) { choose(g) } }
     }
 }
+
+@Composable
+private fun MenuLine(icon: IconRef, name: String, count: Int, depth: Int, chosen: Boolean, onClick: () -> Unit) = NavigationDrawerItem(
+    label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    selected = chosen,
+    onClick = onClick,
+    modifier = Modifier.padding(start = 20.dp * minOf(depth, 5)),
+    icon = { IconBadge(icon, 36.dp, if (chosen) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.tertiaryContainer) },
+    badge = { Text(count.toString()) },
+)
 
 private fun LazyListScope.entries(list: List<Entry>, open: (Entry) -> Unit, copy: Boolean, key: String = "") = itemsIndexed(list, { _, e -> key + e.id }) { i, e ->
     val context = LocalContext.current
@@ -150,10 +191,6 @@ private fun LazyListScope.entries(list: List<Entry>, open: (Entry) -> Unit, copy
             Icon(painterResource(R.drawable.content_copy), stringResource(R.string.copy_password), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-}
-
-private fun LazyListScope.header(text: Int) = item {
-    Text(stringResource(text), Modifier.padding(start = 4.dp, top = 12.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
 }
 
 private fun LazyListScope.message(text: Int) = item {

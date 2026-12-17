@@ -7,6 +7,9 @@ class IconRef(val id: Int, val custom: String?)
 
 class Group(val id: String, val name: String, val icon: IconRef, val groups: List<Group>, val entries: List<Entry>) {
     fun allEntries(): List<Entry> = entries + groups.flatMap { it.allEntries() }
+
+    /** The entries of this group and the groups inside it, by title. */
+    val sorted by lazy { allEntries().sortedBy { it.title.lowercase() } }
 }
 
 class Entry(val id: String, val title: String, val user: String, val url: String, val icon: IconRef, val expiry: Long?)
@@ -33,7 +36,7 @@ private fun JSONObject.strings(key: String): List<String> = getJSONArray(key).le
 private fun JSONObject.objects(key: String): List<JSONObject> = getJSONArray(key).let { a -> a.map { a.getJSONObject(it) } }
 private fun JSONObject.icon() = IconRef(getInt("icon"), text("custom"))
 
-/** The root group without the recycle bin and without groups that hold no entries at any depth. */
+/** The root group without the recycle bin. */
 fun parseTree(json: String): Group {
     val o = JSONObject(json)
     val bin = o.text("bin")
@@ -41,10 +44,10 @@ fun parseTree(json: String): Group {
         g.getString("id"),
         g.getString("name"),
         g.icon(),
-        g.objects("groups").filter { it.getString("id") != bin }.map(::group).filter { it.allEntries().isNotEmpty() },
+        g.objects("groups").filter { it.getString("id") != bin }.map(::group),
         g.objects("entries").map {
             Entry(it.getString("id"), it.getString("title"), it.getString("user"), it.getString("url"), it.icon(), it.time("expiry"))
-        }.sortedBy { it.title.lowercase() },
+        },
     )
     return group(o.getJSONObject("root"))
 }

@@ -22,7 +22,7 @@
     <string name="nothing_found">Ничего не найдено</string>
     <string name="empty_group">В этой группе пусто</string>
     <string name="groups">Группы</string>
-    <string name="entries">Записи</string>
+    <string name="all_entries">Все записи</string>
     <string name="no_title">(без названия)</string>
     <string name="user_name">Логин</string>
     <string name="password">Пароль</string>

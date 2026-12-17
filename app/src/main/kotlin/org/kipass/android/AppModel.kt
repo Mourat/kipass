@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Deferred
@@ -60,8 +59,8 @@ class AppModel(app: Application) {
         private set
     var query by mutableStateOf("")
 
-    /** Groups the user went into, from the root down. */
-    val path = mutableStateListOf<Group>()
+    /** The group chosen in the side menu; null shows all entries. */
+    var group by mutableStateOf<Group?>(null)
     var entry by mutableStateOf<Entry?>(null)
     var settingsOpen by mutableStateOf(false)
 
@@ -109,7 +108,7 @@ class AppModel(app: Application) {
 
     fun goHome() {
         entry = null
-        path.clear()
+        group = null
         query = ""
     }
 

@@ -22,7 +22,7 @@
     <string name="nothing_found">Aucun résultat</string>
     <string name="empty_group">Ce groupe est vide</string>
     <string name="groups">Groupes</string>
-    <string name="entries">Entrées</string>
+    <string name="all_entries">Toutes les entrées</string>
     <string name="no_title">(sans titre)</string>
     <string name="user_name">Nom d’utilisateur</string>
     <string name="password">Mot de passe</string>

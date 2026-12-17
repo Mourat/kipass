@@ -23,7 +23,7 @@
     <string name="nothing_found">Nothing found</string>
     <string name="empty_group">This group is empty</string>
     <string name="groups">Groups</string>
-    <string name="entries">Entries</string>
+    <string name="all_entries">All entries</string>
     <string name="no_title">(no title)</string>
     <string name="user_name">User name</string>
     <string name="password">Password</string>
