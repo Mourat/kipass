@@ -54,7 +54,7 @@
     <string name="use_master_password">Use the master password</string>
     <string name="use_pin">Use the PIN</string>
     <string name="pin_create">Create a PIN for KiPass</string>
-    <string name="pin_create_text">You will not need to type the master password every time. At least 4 digits, not the same as the PIN of the phone.</string>
+    <string name="pin_create_text">You will not need to type the master password every time. 4 digits, not the same as the PIN of the phone.</string>
     <string name="pin_repeat">Repeat the PIN</string>
     <string name="pin_differs">The PINs were different. Start again.</string>
     <string name="pin_digits">Digits entered: %d</string>

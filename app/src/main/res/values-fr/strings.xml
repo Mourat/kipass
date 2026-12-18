@@ -53,7 +53,7 @@
     <string name="use_master_password">Utiliser le mot de passe principal</string>
     <string name="use_pin">Utiliser le code PIN</string>
     <string name="pin_create">Choisissez un code PIN pour KiPass</string>
-    <string name="pin_create_text">Vous n’aurez plus à saisir le mot de passe principal à chaque fois. Au moins 4 chiffres, différents du code du téléphone.</string>
+    <string name="pin_create_text">Vous n’aurez plus à saisir le mot de passe principal à chaque fois. 4 chiffres, différents du code du téléphone.</string>
     <string name="pin_repeat">Répétez le code PIN</string>
     <string name="pin_differs">Les codes étaient différents. Recommencez.</string>
     <string name="pin_digits">Chiffres saisis : %d</string>

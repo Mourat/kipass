@@ -39,6 +39,9 @@ class QuickUnlock(context: Context) {
     val fingerprintSet get() = prefs.contains("fingerprint")
     val attemptsLeft get() = prefs.getInt("left", 0)
 
+    /** Digits in the PIN, so that it is checked as soon as it is typed; 0 for a PIN saved before this was kept. */
+    val pinLength get() = prefs.getInt("length", 0)
+
     fun setPin(pin: String, secret: ByteArray) {
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder("pin", KeyProperties.PURPOSE_SIGN).build())
@@ -49,6 +52,7 @@ class QuickUnlock(context: Context) {
         prefs.edit(commit = true) {
             putString("pin", encode(salt + cipher.iv + cipher.doFinal(secret)))
             putInt("left", ATTEMPTS)
+            putInt("length", pin.length)
         }
     }
 
@@ -64,7 +68,7 @@ class QuickUnlock(context: Context) {
                 doFinal(data, 28, data.size - 28)
             }
         }.getOrNull()
-        if (secret != null) resetAttempts() else if (left <= 1) forget()
+        if (secret != null) prefs.edit { putInt("left", ATTEMPTS); putInt("length", pin.length) } else if (left <= 1) forget()
         return secret
     }
 

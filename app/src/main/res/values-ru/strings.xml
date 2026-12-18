@@ -53,7 +53,7 @@
     <string name="use_master_password">Ввести мастер-пароль</string>
     <string name="use_pin">Войти по PIN-коду</string>
     <string name="pin_create">Придумайте PIN-код для KiPass</string>
-    <string name="pin_create_text">Тогда не придётся каждый раз вводить мастер-пароль. Не меньше 4 цифр и не такой, как PIN-код телефона.</string>
+    <string name="pin_create_text">Тогда не придётся каждый раз вводить мастер-пароль. 4 цифры, не такие, как PIN-код телефона.</string>
     <string name="pin_repeat">Повторите PIN-код</string>
     <string name="pin_differs">PIN-коды не совпали. Начните сначала.</string>
     <string name="pin_digits">Введено цифр: %d</string>

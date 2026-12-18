@@ -2,6 +2,8 @@ package org.kipass.android
 
 import android.os.Build
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -45,7 +48,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 
-const val MIN_PIN = 4
+/** Digits in a new PIN. Older PINs could be 4 to [MAX_PIN] digits long. */
+private const val NEW_PIN = 4
 private const val MAX_PIN = 12
 
 /** Whatever opens the database now: the PIN, or the master password. */
@@ -69,6 +73,8 @@ private fun PinScreen(model: AppModel) {
         title = model.databaseName.orEmpty(),
         text = model.error?.let { stringResource(it, model.unlocker.attemptsLeft) } ?: stringResource(R.string.pin_enter),
         isError = model.error != null,
+        failure = model.error,
+        length = model.unlocker.pinLength,
         busy = model.busy,
         onFingerprint = if (model.fingerprintSet) ask else null,
         onPin = model::openWithPin,
@@ -86,6 +92,8 @@ fun NewPinScreen(model: AppModel, dismissText: Int, onDismiss: () -> Unit, onDon
         title = stringResource(if (first == null) R.string.pin_create else R.string.pin_repeat),
         text = stringResource(if (differs) R.string.pin_differs else R.string.pin_create_text),
         isError = differs,
+        failure = differs.takeIf { it },
+        length = NEW_PIN,
         busy = false,
         onFingerprint = null,
         onPin = {
@@ -104,10 +112,24 @@ fun NewPinScreen(model: AppModel, dismissText: Int, onDismiss: () -> Unit, onDon
     }
 }
 
+/**
+ * The PIN is sent as soon as it has [length] digits. [length] 0 means unknown (a PIN saved by an
+ * older version): then a check key sends it. A new non-null [failure] shakes the dots.
+ */
 @Composable
-private fun PinPad(title: String, text: String, isError: Boolean, busy: Boolean, onFingerprint: (() -> Unit)?, onPin: (String) -> Unit, below: @Composable () -> Unit) {
+private fun PinPad(title: String, text: String, isError: Boolean, failure: Any?, length: Int, busy: Boolean, onFingerprint: (() -> Unit)?, onPin: (String) -> Unit, below: @Composable () -> Unit) {
     var pin by remember { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val shake = remember { Animatable(0f) }
+    var shaking by remember { mutableStateOf(false) }
+    LaunchedEffect(failure) {
+        if (failure == null) return@LaunchedEffect
+        haptic.performHapticFeedback(HapticFeedbackType.Reject)
+        shaking = true
+        shake.animateTo(0f, keyframes { durationMillis = 420; -18f at 50; 18f at 120; -14f at 190; 14f at 260; -6f at 330; 6f at 380 })
+        shaking = false
+    }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -124,17 +146,23 @@ private fun PinPad(title: String, text: String, isError: Boolean, busy: Boolean,
         )
         val entered = stringResource(R.string.pin_digits, pin.length)
         Row(
-            Modifier.height(40.dp).semantics { contentDescription = entered },
+            Modifier.height(40.dp).offset(x = shake.value.dp).semantics { contentDescription = entered },
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-            else repeat(maxOf(pin.length, MIN_PIN)) { i ->
-                Surface(Modifier.size(14.dp), CircleShape, if (i < pin.length) colors.primary else colors.outlineVariant) {}
+            else repeat(if (length > 0) length else maxOf(pin.length, NEW_PIN)) { i ->
+                val color = if (shaking) colors.error else if (i < pin.length) colors.primary else colors.outlineVariant
+                Surface(Modifier.size(14.dp), CircleShape, color) {}
             }
         }
         Spacer(Modifier.height(16.dp))
-        val digit = @Composable { d: Char -> Key({ if (pin.length < MAX_PIN) pin += d }, !busy) { Text(d.toString(), style = MaterialTheme.typography.headlineMedium) } }
+        val send = { onPin(pin); pin = "" }
+        val add = { d: Char ->
+            if (pin.length < MAX_PIN) pin += d
+            if (pin.length == length) send()
+        }
+        val digit = @Composable { d: Char -> Key({ add(d) }, !busy) { Text(d.toString(), style = MaterialTheme.typography.headlineMedium) } }
         for (row in listOf("123", "456", "789")) KeyRow { row.forEach { digit(it) } }
         KeyRow {
             if (pin.isNotEmpty() || onFingerprint == null) {
@@ -143,7 +171,8 @@ private fun PinPad(title: String, text: String, isError: Boolean, busy: Boolean,
                 Key(onFingerprint, !busy, Color.Transparent) { Icon(painterResource(R.drawable.fingerprint), stringResource(R.string.fingerprint), Modifier.size(32.dp)) }
             }
             digit('0')
-            Key({ onPin(pin); pin = "" }, !busy && pin.length >= MIN_PIN, colors.primary) { Icon(painterResource(R.drawable.check), stringResource(R.string.done), Modifier.size(28.dp)) }
+            if (length > 0) Spacer(Modifier.size(72.dp))
+            else Key(send, !busy && pin.length >= NEW_PIN, colors.primary) { Icon(painterResource(R.drawable.check), stringResource(R.string.done), Modifier.size(28.dp)) }
         }
         Spacer(Modifier.height(12.dp))
         below()
