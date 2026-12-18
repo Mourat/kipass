@@ -135,6 +135,7 @@ fun EditScreen(model: AppModel, edit: Edit) {
     var choosingIcon by remember { mutableStateOf(false) }
     var choosingDate by remember { mutableStateOf(false) }
     var askingKey by remember { mutableStateOf(false) }
+    var generating by remember { mutableStateOf(false) }
     val addFile = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val file = withContext(Dispatchers.IO) { runCatching { read(context, uri) }.getOrNull() }
@@ -171,7 +172,8 @@ fun EditScreen(model: AppModel, edit: Edit) {
             Input(line("Title"), stringResource(R.string.title), typed)
             Input(line("UserName"), stringResource(R.string.user_name), typed)
             Input(line("Password"), stringResource(R.string.password), typed, KeyboardType.Password, hidden = true)
-            TextButton({ typed(line("Password"), Native.generate()) }) {
+            if (line("Password").value.isNotEmpty()) Quality(line("Password").value)
+            TextButton({ generating = true }) {
                 Icon(painterResource(R.drawable.password), null, Modifier.padding(end = 8.dp))
                 Text(stringResource(R.string.generate_password))
             }
@@ -238,6 +240,7 @@ fun EditScreen(model: AppModel, edit: Edit) {
         dismissButton = { TextButton({ asking = false }) { Text(stringResource(R.string.keep_editing)) } },
         title = { Text(stringResource(R.string.discard_changes)) },
     )
+    if (generating) GeneratorSheet(model, { typed(line("Password"), it) }) { generating = false }
     if (choosingIcon) ModalBottomSheet({ choosingIcon = false }) {
         LazyVerticalGrid(GridCells.Adaptive(64.dp), contentPadding = PaddingValues(12.dp)) {
             items(standard.size) { i ->

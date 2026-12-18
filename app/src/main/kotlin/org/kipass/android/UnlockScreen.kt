@@ -1,5 +1,6 @@
 package org.kipass.android
 
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
@@ -52,6 +53,17 @@ fun UnlockScreen(model: AppModel) {
     val pickDatabase = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::choose) }
     val pickKeyFile = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::chooseKeyFile) }
     val any = arrayOf("*/*")
+    var creating by remember { mutableStateOf(false) }
+    var newBase by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val createFile = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
+        val (n, p) = newBase ?: return@rememberLauncherForActivityResult
+        newBase = null
+        if (uri != null) model.create(uri, n, p)
+    }
+    if (creating) NewPasswordDialog(model, R.string.new_database, R.string.new_database_text, true, { creating = false }) { n, p ->
+        newBase = n to p
+        createFile.launch("$n.kdbx")
+    }
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -71,6 +83,7 @@ fun UnlockScreen(model: AppModel) {
             )
             Spacer(Modifier.height(8.dp))
             Button({ pickDatabase.launch(any) }, Modifier.height(56.dp)) { Text(stringResource(R.string.choose_database)) }
+            TextButton({ creating = true }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.new_database)) }
             return@Column
         }
 
@@ -131,5 +144,6 @@ fun UnlockScreen(model: AppModel) {
             TextButton(back, enabled = !model.busy) { Text(stringResource(R.string.use_pin)) }
         }
         TextButton({ pickDatabase.launch(any) }, enabled = !model.busy) { Text(stringResource(R.string.other_database)) }
+        TextButton({ creating = true }, enabled = !model.busy) { Text(stringResource(R.string.new_database)) }
     }
 }

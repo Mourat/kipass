@@ -16,6 +16,16 @@ class Group(val id: String, val name: String, val icon: IconRef, val groups: Lis
 
     /** The entries of this group and the groups inside it, by title. */
     val sorted: List<Entry> by lazy { (allEntries() + groups.flatMap { it.sorted } + tagged[tag].orEmpty()).distinct().sortedBy { it.title.lowercase() } }
+
+    /** The recycle bin; set on the root only. */
+    var bin: Group? = null
+}
+
+/** Older version of an entry. */
+class Version(val modified: Long?, val title: String, val user: String, val url: String, val samePassword: Boolean)
+
+fun parseHistory(json: String): List<Version> = JSONArray(json).let { a ->
+    a.map { a.getJSONObject(it).run { Version(time("modified"), getString("title"), getString("user"), getString("url"), getBoolean("samePassword")) } }
 }
 
 class Entry(val id: String, val title: String, val user: String, val url: String, val icon: IconRef, val tags: List<String>, val expiry: Long?, val totp: Boolean)
@@ -47,19 +57,21 @@ fun parseTree(json: String): Group {
     val o = JSONObject(json)
     val bin = o.text("bin")
     val tagged = HashMap<String, MutableList<Entry>>()
-    fun group(g: JSONObject): Group = Group(
+    var binGroup: Group? = null
+    // Entries in the bin do not count for the categories of their tags.
+    fun group(g: JSONObject, deleted: Boolean = false): Group = Group(
         g.getString("id"),
         g.getString("name"),
         g.icon(),
-        g.objects("groups").filter { it.getString("id") != bin }.map(::group),
+        g.objects("groups").mapNotNull { c -> if (c.getString("id") == bin) { binGroup = group(c, true); null } else group(c, deleted) },
         g.objects("entries").map {
             Entry(it.getString("id"), it.getString("title"), it.getString("user"), it.getString("url"), it.icon(), it.strings("tags"), it.time("expiry"), it.getBoolean("totp"))
-                .also { e -> e.tags.forEach { t -> tagged.getOrPut(t) { mutableListOf() } += e } }
+                .also { e -> if (!deleted) e.tags.forEach { t -> tagged.getOrPut(t) { mutableListOf() } += e } }
         },
         g.getString("tag"),
-        tagged,
+        if (deleted) emptyMap() else tagged,
     )
-    return group(o.getJSONObject("root"))
+    return group(o.getJSONObject("root")).also { it.bin = binGroup }
 }
 
 fun parseDetails(json: String): Details = JSONObject(json).run {

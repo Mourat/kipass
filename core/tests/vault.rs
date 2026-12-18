@@ -112,7 +112,7 @@ fn adds_and_changes_entries() {
 
     assert!(save_entry(&data, &key, r#"{"id":"nope","group":"","fields":[]}"#, 10).is_err());
     assert!(save_entry(&data, &key, "{", 10).is_err());
-    assert_eq!(kipass_core::generate().len(), 20);
+    assert_eq!(kipass_core::generate("{}").unwrap().len(), 20);
 }
 
 #[test]
@@ -198,4 +198,48 @@ fn reads_keys_and_google_authenticator_exports() {
     assert_eq!(v.totp(&id[0], 59).unwrap().0, "287082");
     assert!(v.tree().to_string().contains(r#""totp":true"#));
     assert!(!v.entry(&id[0]).unwrap().to_string().contains("GEZDGNBV"));
+}
+
+#[test]
+fn generator_history_bin_copy_and_key() {
+    let p = kipass_core::generate(r#"{"length": 32, "upper": false, "lower": false, "digits": true}"#).unwrap();
+    assert!(p.len() == 32 && p.chars().all(|c| c.is_ascii_digit()));
+    assert!(kipass_core::generate(r#"{"upper": false, "lower": false, "digits": false}"#).is_none());
+    assert_eq!(kipass_core::quality(""), 0);
+    assert!(kipass_core::quality("Abc1!xyz") > kipass_core::quality("abcdefgh"));
+
+    let pw = kipass_core::make_key("test", None).unwrap();
+    let data = kipass_core::create("Test", "test").unwrap();
+    let v = kipass_core::Vault::open(&data, Some("test"), None).unwrap();
+    let root = v.tree()["root"]["id"].as_str().unwrap().to_string();
+    let data = kipass_core::save_entry(&data, &pw, &format!(r#"{{"group": "{root}", "fields": [{{"key": "Title", "value": "Old"}}, {{"key": "Password", "value": "one", "secret": true}}]}}"#), 100).unwrap();
+    let id = kipass_core::Vault::open(&data, Some("test"), None).unwrap().tree()["root"]["entries"][0]["id"].as_str().unwrap().to_string();
+    let data = kipass_core::save_entry(&data, &pw, &format!(r#"{{"id": "{id}", "fields": [{{"key": "Title", "value": "New"}}, {{"key": "Password", "value": "two", "secret": true}}]}}"#), 200).unwrap();
+    let v = kipass_core::Vault::open(&data, Some("test"), None).unwrap();
+    let h = v.history(&id);
+    assert_eq!((h[0]["title"].as_str(), h[0]["samePassword"].as_bool()), (Some("Old"), Some(false)));
+
+    let data = kipass_core::restore(&data, &pw, &id, 0, 300).unwrap();
+    let v = kipass_core::Vault::open(&data, Some("test"), None).unwrap();
+    assert_eq!(v.value(&id, "Password"), Some("one"));
+    assert_eq!(v.history(&id).as_array().unwrap().len(), 2);
+
+    let data = kipass_core::duplicate(&data, &pw, &id, " - copy", 400).unwrap();
+    let data = kipass_core::delete(&data, &pw, &id, false, "Bin", 500).unwrap();
+    let t = kipass_core::Vault::open(&data, Some("test"), None).unwrap().tree();
+    let bin = t["bin"].as_str().unwrap().to_string();
+    assert_eq!(t["root"]["entries"].as_array().unwrap().len(), 1);
+    let data = kipass_core::move_entry(&data, &pw, &id, &root, 600).unwrap();
+    assert_eq!(kipass_core::Vault::open(&data, Some("test"), None).unwrap().tree()["root"]["entries"].as_array().unwrap().len(), 2);
+    let data = kipass_core::delete(&data, &pw, &id, false, "Bin", 700).unwrap();
+    let data = kipass_core::empty_bin(&data, &pw, 800).unwrap();
+    let t = kipass_core::Vault::open(&data, Some("test"), None).unwrap().tree();
+    let bin_group = t["root"]["groups"].as_array().unwrap().iter().find(|g| g["id"] == bin.as_str()).unwrap().clone();
+    assert!(bin_group["entries"].as_array().unwrap().is_empty());
+    assert!(kipass_core::Vault::open(&data, Some("test"), None).unwrap().entry(&id).is_none());
+
+    let new = kipass_core::make_key("other", None).unwrap();
+    let data = kipass_core::change_key(&data, &pw, &new, 900).unwrap();
+    assert!(kipass_core::Vault::open(&data, Some("test"), None).is_err());
+    assert!(kipass_core::Vault::open(&data, Some("other"), None).is_ok());
 }

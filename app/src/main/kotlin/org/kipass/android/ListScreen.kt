@@ -87,10 +87,12 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
     val searching = model.query.isNotBlank()
     val menu = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val codes = model.codes && picker == null
-    BackHandler(menu.isOpen || searching || group != null || codes) {
-        if (menu.isOpen) scope.launch { menu.close() } else if (searching) model.query = "" else { model.group = null; model.codes = false }
+    val special = model.special.takeIf { picker == null }
+    val codes = special == Special.CODES
+    BackHandler(menu.isOpen || searching || group != null || special != null) {
+        if (menu.isOpen) scope.launch { menu.close() } else if (searching) model.query = "" else { model.group = null; model.special = null }
     }
+    var emptying by remember { mutableStateOf(false) }
     // The group being renamed, or [root] for a new group.
     var naming by remember { mutableStateOf<Group?>(null) }
     // The menu can also be pulled out with a finger while the keyboard is open.
@@ -99,9 +101,9 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
     ModalNavigationDrawer(
         drawerState = menu,
         drawerContent = {
-            GroupMenu(model.databaseName.orEmpty(), root, group, codes && picker == null, picker == null, { naming = root; scope.launch { menu.close() } }) { g, showCodes ->
+            GroupMenu(model.databaseName.orEmpty(), root, group, special, picker == null, { naming = root; scope.launch { menu.close() } }) { g, view ->
                 model.group = g
-                model.codes = showCodes
+                model.special = view
                 model.query = ""
                 scope.launch { menu.close() }
             }
@@ -156,13 +158,22 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
                 }
                 item {
                     Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val title = if (codes) stringResource(R.string.one_time_codes) else group?.name ?: stringResource(R.string.all_entries)
+                        val title = special?.let { stringResource(it.title) } ?: group?.name ?: stringResource(R.string.all_entries)
                         Text(title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (group != null && picker == null && !codes) IconButton({ naming = group }) { Icon(painterResource(R.drawable.edit), stringResource(R.string.edit_group)) }
-                        if (group != null || codes) IconButton({ model.group = null; model.codes = false }) { Icon(painterResource(R.drawable.close), stringResource(R.string.all_entries)) }
+                        if (group != null && picker == null && special == null) IconButton({ naming = group }) { Icon(painterResource(R.drawable.edit), stringResource(R.string.edit_group)) }
+                        if (special == Special.BIN && root.bin?.allEntries().orEmpty().isNotEmpty()) TextButton({ emptying = true }, enabled = !model.saving) { Text(stringResource(R.string.empty_bin), color = MaterialTheme.colorScheme.error) }
+                        if (group != null || special != null) IconButton({ model.group = null; model.special = null }) { Icon(painterResource(R.drawable.close), stringResource(R.string.all_entries)) }
                     }
                 }
-                if (codes) {
+                if (special == Special.EXPIRED) {
+                    val expired = root.sorted.filter { it.expiry != null && it.expiry < now() }
+                    if (expired.isEmpty()) message(R.string.no_expired)
+                    entries(expired, openEntry, true)
+                } else if (special == Special.BIN) {
+                    val deleted = root.bin?.allEntries().orEmpty().sortedBy { it.title.lowercase() }
+                    if (deleted.isEmpty()) message(R.string.bin_empty)
+                    entries(deleted, openEntry, false)
+                } else if (codes) {
                     item { ImportCodes(model) }
                     val withCodes = root.sorted.filter { it.totp }
                     if (withCodes.isEmpty()) message(R.string.no_codes)
@@ -174,7 +185,7 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
                 }
             }
         }
-        if (picker == null) ExtendedFloatingActionButton(
+        if (picker == null && special != Special.BIN) ExtendedFloatingActionButton(
             { Text(stringResource(R.string.new_entry)) },
             { Icon(painterResource(R.drawable.note_add), null) },
             { keyboard.clearFocus(); model.edit = Edit(null, group ?: root) },
@@ -183,6 +194,13 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
         }
     } } }
     naming?.let { g -> GroupDialog(model, g.takeIf { it !== root }) { naming = null } }
+    if (emptying) AlertDialog(
+        { emptying = false },
+        { TextButton({ emptying = false; model.emptyBin() }) { Text(stringResource(R.string.empty_bin)) } },
+        dismissButton = { TextButton({ emptying = false }) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.empty_bin_question)) },
+        text = { Text(stringResource(R.string.delete_forever_text)) },
+    )
 }
 
 /** Renames or deletes group [g], or names a new one when [g] is null. */
@@ -266,21 +284,27 @@ private fun LazyListScope.codeLines(list: List<Entry>, open: (Entry) -> Unit) = 
 
 /** The tree of groups, all levels open; also the one-time codes and a new group when [full]. */
 @Composable
-private fun GroupMenu(title: String, root: Group, chosen: Group?, codes: Boolean, full: Boolean, newGroup: () -> Unit, choose: (Group?, Boolean) -> Unit) = ModalDrawerSheet {
+private fun GroupMenu(title: String, root: Group, chosen: Group?, special: Special?, full: Boolean, newGroup: () -> Unit, choose: (Group?, Special?) -> Unit) = ModalDrawerSheet {
     val lines = remember(root) { root.groups.flatMap { it.lines() } }
+    val expired = remember(root) { root.sorted.count { it.expiry != null && it.expiry < now() } }
     LazyColumn(contentPadding = PaddingValues(12.dp)) {
         item { Text(title, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        item { MenuLine(IconRef(57, null), stringResource(R.string.all_entries), root.sorted.size, 0, chosen == null && !codes) { choose(null, false) } }
-        if (full) item { MenuLine(IconRef(39, null), stringResource(R.string.one_time_codes), root.sorted.count { it.totp }, 0, codes) { choose(null, true) } }
-        items(lines, { (g, _) -> g.id }) { (g, depth) -> MenuLine(g.icon, g.name, g.sorted.size, depth, g == chosen && !codes) { choose(g, false) } }
-        if (full) item {
-            NavigationDrawerItem(
-                label = { Text(stringResource(R.string.new_group)) },
-                selected = false,
-                onClick = newGroup,
-                icon = { Icon(painterResource(R.drawable.folder), null, Modifier.padding(horizontal = 6.dp)) },
-            )
+        item { MenuLine(IconRef(57, null), stringResource(R.string.all_entries), root.sorted.size, 0, chosen == null && special == null) { choose(null, null) } }
+        if (full) {
+            item { MenuLine(IconRef(39, null), stringResource(Special.CODES.title), root.sorted.count { it.totp }, 0, special == Special.CODES) { choose(null, Special.CODES) } }
+            if (expired > 0) item { MenuLine(IconRef(45, null), stringResource(Special.EXPIRED.title), expired, 0, special == Special.EXPIRED) { choose(null, Special.EXPIRED) } }
+            root.bin?.let { bin -> item { MenuLine(IconRef(43, null), stringResource(Special.BIN.title), bin.allEntries().size, 0, special == Special.BIN) { choose(null, Special.BIN) } } }
         }
+        item {
+            Row(Modifier.padding(start = 16.dp, top = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.groups), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (full) TextButton(newGroup) {
+                    Icon(painterResource(R.drawable.add), null, Modifier.padding(end = 6.dp))
+                    Text(stringResource(R.string.new_group))
+                }
+            }
+        }
+        items(lines, { (g, _) -> g.id }) { (g, depth) -> MenuLine(g.icon, g.name, g.sorted.size, depth, g == chosen && special == null) { choose(g, null) } }
     }
 }
 

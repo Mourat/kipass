@@ -381,8 +381,133 @@ fn protobuf(mut b: &[u8]) -> Option<Vec<(u64, Proto<'_>)>> {
 }
 
 /// A new random password: 20 letters and digits, without look-alike characters.
-pub fn generate() -> String {
-    kdbx::generator::generate(&kdbx::generator::Options::default()).unwrap_or_default()
+/// A new password. `options` is JSON with the names of `kdbx::generator::Options`; missing names keep
+/// their defaults. None when no character is allowed.
+pub fn generate(options: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(options).unwrap_or(Value::Null);
+    let mut o = kdbx::generator::Options::default();
+    let flag = |name: &str, d: bool| v[name].as_bool().unwrap_or(d);
+    o.length = v["length"].as_u64().map_or(o.length, |n| n.clamp(1, 1024) as usize);
+    o.upper = flag("upper", o.upper);
+    o.lower = flag("lower", o.lower);
+    o.digits = flag("digits", o.digits);
+    o.minus = flag("minus", o.minus);
+    o.underline = flag("underline", o.underline);
+    o.space = flag("space", o.space);
+    o.special = flag("special", o.special);
+    o.brackets = flag("brackets", o.brackets);
+    o.exclude_lookalike = flag("exclude_lookalike", o.exclude_lookalike);
+    o.unique = flag("unique", o.unique);
+    o.custom = v["custom"].as_str().unwrap_or_default().to_string();
+    o.exclude = v["exclude"].as_str().unwrap_or_default().to_string();
+    kdbx::generator::generate(&o).ok()
+}
+
+/// Rough strength of a password in bits from its length and character classes, as in KiPass for Linux.
+pub fn quality(p: &str) -> u32 {
+    let has = |f: fn(char) -> bool| p.chars().any(f);
+    let pool: f64 = [
+        (has(|c| c.is_ascii_lowercase()), 26.0),
+        (has(|c| c.is_ascii_uppercase()), 26.0),
+        (has(|c| c.is_ascii_digit()), 10.0),
+        (has(|c| c.is_ascii_punctuation() || c == ' '), 33.0),
+        (has(|c| !c.is_ascii()), 100.0),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, n)| n)
+    .sum();
+    if pool == 0.0 { 0 } else { (p.chars().count() as f64 * pool.log2()) as u32 }
+}
+
+/// The key bytes for a master password and an optional key file.
+pub fn make_key(password: &str, key_file: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+    Ok(CompositeKey::new(Some(password), key_file)?.to_bytes())
+}
+
+/// The database `data` encrypted with `new_key` instead of `key`.
+pub fn change_key(data: &[u8], key: &[u8], new_key: &[u8], now: i64) -> Result<Vec<u8>, Error> {
+    let mut db = Database::open(data, &CompositeKey::from_bytes(key)?)?;
+    db.touch_master_key(now);
+    db.to_checked_bytes(&CompositeKey::from_bytes(new_key)?)
+}
+
+/// A new, empty KDBX 4 database.
+pub fn create(name: &str, password: &str) -> Result<Vec<u8>, Error> {
+    Database::new(4, name).to_checked_bytes(&CompositeKey::new(Some(password), None)?)
+}
+
+/// The database `data` with a copy of the entry next to it.
+pub fn duplicate(data: &[u8], key: &[u8], id: &str, suffix: &str, now: i64) -> Result<Vec<u8>, Error> {
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    db.duplicate_entry(id, now, suffix)?;
+    db.to_checked_bytes(&key)
+}
+
+/// The database `data` with the entry moved to the group `target`, for example out of the recycle bin.
+pub fn move_entry(data: &[u8], key: &[u8], id: &str, target: &str, now: i64) -> Result<Vec<u8>, Error> {
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    db.move_entry(id, target, now)?;
+    db.to_checked_bytes(&key)
+}
+
+/// The database `data` with everything in the recycle bin deleted for good.
+pub fn empty_bin(data: &[u8], key: &[u8], now: i64) -> Result<Vec<u8>, Error> {
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    let bin = db.recycle_bin().map(str::to_string);
+    let mut all = vec![];
+    let root = db.root_group().ok_or_else(|| Error::Format("no root group".into()))?;
+    list(&root, &mut all);
+    if let Some(b) = all.iter().find(|g| Some(&g.uuid) == bin.as_ref()) {
+        // Items in the bin are deleted for good, not moved again.
+        for e in &b.entries {
+            db.delete_entry(&e.uuid, now, "")?;
+        }
+        for g in &b.groups {
+            db.delete_group(&g.uuid, now, "")?;
+        }
+    }
+    db.to_checked_bytes(&key)
+}
+
+/// The database `data` with the fields, icon, tags and expiry of the older version `index`
+/// (as `Vault::history` lists it) put back into the entry. Attachments stay as they are.
+pub fn restore(data: &[u8], key: &[u8], id: &str, index: usize, now: i64) -> Result<Vec<u8>, Error> {
+    let gone = || Error::Format("the entry or its version is not in the file any more".into());
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    let mut old = db.entry_history(id);
+    old.reverse();
+    let v = old.get(index).ok_or_else(gone)?;
+    let root = db.root_group().ok_or_else(gone)?;
+    let mut e = find(&root, id, &mut vec![]).ok_or_else(gone)?.1.clone();
+    e.fields = v.fields.clone();
+    e.icon_id = v.icon_id;
+    e.custom_icon = v.custom_icon.clone();
+    e.tags = v.tags.clone();
+    e.expires = v.expires;
+    e.expiry = v.expiry;
+    db.update_entry(&e, now)?;
+    db.to_checked_bytes(&key)
+}
+
+impl Vault {
+    /// Older versions of an entry, newest first: when each was saved and what it showed.
+    pub fn history(&self, uuid: &str) -> Value {
+        let now = find(&self.root, uuid, &mut vec![]).map(|(_, e)| e.field("Password").to_string()).unwrap_or_default();
+        let list: Vec<Value> = self
+            .db
+            .entry_history(uuid)
+            .iter()
+            .rev()
+            .map(|v| json!({ "modified": v.modified, "title": v.field("Title"), "user": v.field("UserName"), "url": v.field("URL"),
+                "samePassword": v.field("Password") == now }))
+            .collect();
+        Value::Array(list)
+    }
 }
 
 /// The name of a group as a tag. Tags are separated by these two characters.

@@ -76,8 +76,8 @@ class AppModel(private val app: Application) {
     var entry by mutableStateOf<Entry?>(null)
     var settingsOpen by mutableStateOf(false)
 
-    /** The list shows the one-time codes of all entries. */
-    var codes by mutableStateOf(false)
+    /** A list of its own instead of a group: one-time codes, expired entries or the recycle bin. */
+    var special by mutableStateOf<Special?>(null)
 
     /** The entry editor when it is open. */
     var edit by mutableStateOf<Edit?>(null)
@@ -143,7 +143,7 @@ class AppModel(private val app: Application) {
 
     fun goHome() {
         entry = null
-        codes = false
+        special = null
         group = null
         query = ""
     }
@@ -306,7 +306,7 @@ class AppModel(private val app: Application) {
         change({ saveGroup(g, name) }, { before, key -> Native.saveGroup(before, key, g?.id.orEmpty(), parent, name, now()) }) { tree ->
             if (g == null) {
                 group = tree.groups.find { it.name == name.trim() && it.entries.isEmpty() && it.groups.isEmpty() } ?: group
-                codes = false
+                special = null
             }
         }
     }
@@ -317,7 +317,57 @@ class AppModel(private val app: Application) {
         change({ importCodes(uri) }, { before, key -> Native.importCodes(before, key, parent, uri, now()) }) {
             group = null
             query = ""
-            codes = true
+            special = Special.CODES
+        }
+    }
+
+    /** Writes a new empty database to [uri] and opens it. */
+    fun create(uri: Uri, name: String, password: String) {
+        scope.launch {
+            val data = withContext(Dispatchers.Default) { Native.create(name, password) }
+            val written = data != null && withContext(Dispatchers.IO) { runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }.isSuccess }
+            if (!written) return@launch say(R.string.save_failed)
+            otherFile(uri)
+            open(password)
+        }
+    }
+
+    /** A copy of the entry next to it; the copy opens. */
+    fun duplicate(e: Entry) {
+        val old = root?.allEntries().orEmpty().map { it.id }.toSet()
+        change({ duplicate(e) }, { before, key -> Native.duplicate(before, key, e.id, app.getString(R.string.copy_suffix), now()) }) { tree ->
+            tree.allEntries().find { it.id !in old }?.let { entry = it }
+        }
+    }
+
+    /** Puts the older version [index] of the entry back; the current one goes to the history. */
+    fun restoreVersion(e: Entry, index: Int) {
+        change({ restoreVersion(e, index) }, { before, key -> Native.restore(before, key, e.id, index.toLong(), now()) })
+    }
+
+    /** Moves an entry out of the recycle bin into [to]. */
+    fun restoreEntry(e: Entry, to: Group) {
+        change({ restoreEntry(e, to) }, { before, key -> Native.moveEntry(before, key, e.id, to.id, now()) }) { tree ->
+            entry = tree.allEntries().find { it.id == e.id }
+        }
+    }
+
+    /** Deletes everything in the recycle bin for good. */
+    fun emptyBin() {
+        change({ emptyBin() }, { before, key -> Native.emptyBin(before, key, now()) }) { entry = null }
+    }
+
+    /** A new master password; the key file, if any, stays. PIN and fingerprint held the old key, so they go. */
+    fun changeKey(password: String) {
+        scope.launch {
+            val keyFile = if (file.keyFileName == null) null else withContext(Dispatchers.IO) { file.keyFile() } ?: return@launch say(R.string.error_key_file)
+            val next = withContext(Dispatchers.Default) { Native.makeKey(password, keyFile) } ?: return@launch say(R.string.save_failed)
+            change({ changeKey(password) }, { before, key -> Native.changeKey(before, key, next, now()) }, next) {
+                unlocker.forget()
+                pinForgotten()
+                offerPin = true
+                say(R.string.key_changed)
+            }
         }
     }
 
@@ -325,7 +375,7 @@ class AppModel(private val app: Application) {
      * Applies [work] to the newest file and writes the result. Changes made on the computer stay,
      * because the change is made to the file as it is now. [done] runs once the new tree is shown.
      */
-    private fun change(retry: () -> Unit, work: (ByteArray, ByteArray) -> ByteArray?, done: (Group) -> Unit = {}) {
+    private fun change(retry: () -> Unit, work: (ByteArray, ByteArray) -> ByteArray?, next: ByteArray? = null, done: (Group) -> Unit = {}) {
         val key = Native.key()
         if (saving || key == null) return
         if (!file.writable) {
@@ -351,7 +401,7 @@ class AppModel(private val app: Application) {
                     if (shown) fetch()
                     return@launch
                 }
-                val tree = withContext(Dispatchers.Default) { if (Native.openSaved(after, key) == null) parseTree(Native.tree()!!) else null }
+                val tree = withContext(Dispatchers.Default) { if (Native.openSaved(after, next ?: key) == null) parseTree(Native.tree()!!) else null }
                 if (root == null) Native.close() else if (tree != null) show(tree).also { done(tree) }
             } finally {
                 saving = false
@@ -410,3 +460,5 @@ class AppModel(private val app: Application) {
 }
 
 fun now() = System.currentTimeMillis() / 1000
+
+enum class Special(val title: Int) { CODES(R.string.one_time_codes), EXPIRED(R.string.expired_entries), BIN(R.string.recycle_bin) }

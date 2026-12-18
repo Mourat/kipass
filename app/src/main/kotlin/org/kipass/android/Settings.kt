@@ -24,6 +24,9 @@ class Settings(context: Context) {
     /** Folder (a document tree address) that gets a copy of the database before each change; empty for none. */
     var backupFolder by saved("")
 
+    /** Options of the password generator as JSON (see core `generate`). */
+    var generator by saved("")
+
     /** The user does not want a PIN; do not ask after every unlock. */
     var pinDeclined by saved(false)
 

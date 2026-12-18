@@ -36,8 +36,23 @@ object Native {
     external fun otpFields(text: String): String?
     external fun attachment(id: String, name: String): ByteArray?
 
-    /** A new random password. */
-    external fun generate(): String
+    /** A new password from generator options as JSON (see core `generate`); null when no character is allowed. */
+    external fun generate(options: String): String?
+    /** Rough strength of a password in bits. */
+    external fun quality(password: String): Long
+    /** The key for a master password and an optional key file. */
+    external fun makeKey(password: String, keyFile: ByteArray?): ByteArray?
+    /** The file encrypted with [newKey]. */
+    external fun changeKey(data: ByteArray, key: ByteArray, newKey: ByteArray, now: Long): ByteArray?
+    /** A new empty database file. */
+    external fun create(name: String, password: String): ByteArray?
+    external fun duplicate(data: ByteArray, key: ByteArray, id: String, suffix: String, now: Long): ByteArray?
+    external fun moveEntry(data: ByteArray, key: ByteArray, id: String, target: String, now: Long): ByteArray?
+    external fun emptyBin(data: ByteArray, key: ByteArray, now: Long): ByteArray?
+    /** The file with the older version [index] of the entry (as [history] lists them) put back. */
+    external fun restore(data: ByteArray, key: ByteArray, id: String, index: Long, now: Long): ByteArray?
+    /** Older versions of an entry as JSON, newest first. */
+    external fun history(id: String): String?
     external fun close()
     external fun tree(): String?
     external fun search(text: String, now: Long): String?

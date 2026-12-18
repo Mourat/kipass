@@ -162,8 +162,72 @@ pub extern "system" fn Java_org_kipass_android_Native_importCodes(mut env: JNIEn
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_kipass_android_Native_generate(env: JNIEnv, _: JClass) -> jstring {
-    string(&env, Some(&crate::generate()))
+pub extern "system" fn Java_org_kipass_android_Native_generate(mut env: JNIEnv, _: JClass, options: JString) -> jstring {
+    let options = arg(&mut env, &options);
+    string(&env, crate::generate(&options).as_deref())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_quality(mut env: JNIEnv, _: JClass, password: JString) -> jlong {
+    let password = arg(&mut env, &password);
+    crate::quality(&password) as jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_makeKey(mut env: JNIEnv, _: JClass, password: JString, key_file: JByteArray) -> jbyteArray {
+    let (password, key_file) = (arg(&mut env, &password), bytes(&env, &key_file));
+    byte_array(&env, safe(|| crate::make_key(&password, key_file.as_deref())))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_changeKey(env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, new_key: JByteArray, now: jlong) -> jbyteArray {
+    let (data, key, new_key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default(), bytes(&env, &new_key).unwrap_or_default());
+    byte_array(&env, safe(|| crate::change_key(&data, &key, &new_key, now)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_create(mut env: JNIEnv, _: JClass, name: JString, password: JString) -> jbyteArray {
+    let (name, password) = (arg(&mut env, &name), arg(&mut env, &password));
+    byte_array(&env, safe(|| crate::create(&name, &password)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_duplicate(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, id: JString, suffix: JString, now: jlong) -> jbyteArray {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    let (id, suffix) = (arg(&mut env, &id), arg(&mut env, &suffix));
+    byte_array(&env, safe(|| crate::duplicate(&data, &key, &id, &suffix, now)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_moveEntry(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, id: JString, target: JString, now: jlong) -> jbyteArray {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    let (id, target) = (arg(&mut env, &id), arg(&mut env, &target));
+    byte_array(&env, safe(|| crate::move_entry(&data, &key, &id, &target, now)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_emptyBin(env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, now: jlong) -> jbyteArray {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    byte_array(&env, safe(|| crate::empty_bin(&data, &key, now)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_restore(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, id: JString, index: jlong, now: jlong) -> jbyteArray {
+    let (data, key, id) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default(), arg(&mut env, &id));
+    byte_array(&env, safe(|| crate::restore(&data, &key, &id, index as usize, now)))
+}
+
+/// Older versions of an entry as JSON, newest first.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_history(mut env: JNIEnv, _: JClass, id: JString) -> jstring {
+    let id = arg(&mut env, &id);
+    let json = open_vault().as_ref().map(|v| v.history(&id).to_string());
+    string(&env, json.as_deref())
+}
+
+/// A failed or panicking change gives None; a panic must not cross into Java.
+fn safe<T>(f: impl FnOnce() -> Result<T, Error>) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(f)).ok().and_then(Result::ok)
 }
 
 fn bytes(env: &JNIEnv, a: &JByteArray) -> Option<Vec<u8>> {
