@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 
 /** Digits in a new PIN. Older PINs could be 4 to [MAX_PIN] digits long. */
 private const val NEW_PIN = 4
@@ -114,7 +115,8 @@ fun NewPinScreen(model: AppModel, dismissText: Int, onDismiss: () -> Unit, onDon
 
 /**
  * The PIN is sent as soon as it has [length] digits. [length] 0 means unknown (a PIN saved by an
- * older version): then a check key sends it. A new non-null [failure] shakes the dots.
+ * older version): then it is sent once the typing stops, so that no attempt is spent on a part of it.
+ * A new non-null [failure] shakes the dots.
  */
 @Composable
 private fun PinPad(title: String, text: String, isError: Boolean, failure: Any?, length: Int, busy: Boolean, onFingerprint: (() -> Unit)?, onPin: (String) -> Unit, below: @Composable () -> Unit) {
@@ -162,6 +164,12 @@ private fun PinPad(title: String, text: String, isError: Boolean, failure: Any?,
             if (pin.length < MAX_PIN) pin += d
             if (pin.length == length) send()
         }
+        LaunchedEffect(pin) {
+            if (length == 0 && pin.length >= NEW_PIN) {
+                delay(1500)
+                send()
+            }
+        }
         val digit = @Composable { d: Char -> Key({ add(d) }, !busy) { Text(d.toString(), style = MaterialTheme.typography.headlineMedium) } }
         for (row in listOf("123", "456", "789")) KeyRow { row.forEach { digit(it) } }
         KeyRow {
@@ -171,8 +179,7 @@ private fun PinPad(title: String, text: String, isError: Boolean, failure: Any?,
                 Key(onFingerprint, !busy, Color.Transparent) { Icon(painterResource(R.drawable.fingerprint), stringResource(R.string.fingerprint), Modifier.size(32.dp)) }
             }
             digit('0')
-            if (length > 0) Spacer(Modifier.size(72.dp))
-            else Key(send, !busy && pin.length >= NEW_PIN, colors.primary) { Icon(painterResource(R.drawable.check), stringResource(R.string.done), Modifier.size(28.dp)) }
+            Spacer(Modifier.size(72.dp))
         }
         Spacer(Modifier.height(12.dp))
         below()
