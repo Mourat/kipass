@@ -117,8 +117,10 @@ pub fn set_groups(data: &[u8], key: &[u8], entry: &str, home: &str, others: &[&s
 }
 
 /// The database `data` with an entry saved from the editor. `edit` is JSON:
-/// `{"id": null or the entry, "group": where a new entry goes, "fields": [{"key", "value", "secret"}]}`.
-/// The fields replace all fields of the entry; the old version goes to its history.
+/// `{"id": null or the entry, "group": where a new entry goes, "fields": [{"key", "value", "secret"}],
+///   "icon": standard icon number, "expiry": null or Unix seconds,
+///   "attachments": [{"name", "data": null to keep the current file of that name, or base64}]}`.
+/// Only "fields" is required. The fields replace all fields of the entry; the old version goes to its history.
 pub fn save_entry(data: &[u8], key: &[u8], edit: &str, now: i64) -> Result<Vec<u8>, Error> {
     let bad = |what: &str| Error::Format(format!("bad entry: {what}"));
     let edit: Value = serde_json::from_str(edit).map_err(|e| bad(&e.to_string()))?;
@@ -135,19 +137,247 @@ pub fn save_entry(data: &[u8], key: &[u8], edit: &str, now: i64) -> Result<Vec<u
         let protected = f["secret"].as_bool().unwrap_or(false) || standard.fields.iter().any(|s| s.key == name && s.protected);
         fields.push(kdbx::Field { key: name.to_string(), value: value.to_string(), protected });
     }
-    match edit["id"].as_str() {
+    let attachments = match edit.get("attachments").filter(|a| !a.is_null()) {
+        None => None,
+        Some(list) => Some(
+            list.as_array()
+                .ok_or_else(|| bad("attachments"))?
+                .iter()
+                .map(|a| {
+                    let name = a["name"].as_str().ok_or_else(|| bad("attachment name"))?.to_string();
+                    let data = match a["data"].as_str() {
+                        Some(b) => Some(base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).map_err(|_| bad("attachment data"))?),
+                        None => None,
+                    };
+                    Ok((name, data))
+                })
+                .collect::<Result<Vec<_>, Error>>()?,
+        ),
+    };
+    let set = |e: &mut Entry| {
+        e.fields = fields.clone();
+        if let Some(icon) = edit["icon"].as_u64().map(|i| i as u32).filter(|i| *i != e.icon_id) {
+            e.icon_id = icon;
+            e.custom_icon = None;
+        }
+        if let Some(v) = edit.get("expiry") {
+            e.expires = !v.is_null();
+            if let Some(t) = v.as_i64() {
+                e.expiry = Some(t);
+            }
+        }
+    };
+    let id = match edit["id"].as_str() {
         Some(id) => {
             let root = db.root_group().ok_or_else(|| bad("no root"))?;
             let mut e = find(&root, id, &mut vec![]).ok_or_else(|| Error::Format("the entry is not in the file any more".into()))?.1.clone();
-            e.fields = fields;
-            db.update_entry(&e, now)?;
+            set(&mut e);
+            let changed = db.update_entry(&e, now)?;
+            if let Some(list) = &attachments {
+                // One history step for one save: the fields may have made it already.
+                db.set_attachments(id, list, !changed, now)?;
+            }
+            return db.to_checked_bytes(&key);
         }
         None => {
-            let e = Entry { fields, ..standard };
-            db.add_entry(edit["group"].as_str().ok_or_else(|| bad("group"))?, &e, now)?;
+            let mut e = Entry { ..standard };
+            set(&mut e);
+            db.add_entry(edit["group"].as_str().ok_or_else(|| bad("group"))?, &e, now)?
+        }
+    };
+    if let Some(list) = attachments.filter(|l| !l.is_empty()) {
+        db.set_attachments(&id, &list, false, now)?;
+    }
+    db.to_checked_bytes(&key)
+}
+
+/// The database `data` with an entry or a group moved to the recycle bin, which is made if needed.
+pub fn delete(data: &[u8], key: &[u8], id: &str, group: bool, bin_name: &str, now: i64) -> Result<Vec<u8>, Error> {
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    if group { db.delete_group(id, now, bin_name)? } else { db.delete_entry(id, now, bin_name)? }
+    db.to_checked_bytes(&key)
+}
+
+/// The database `data` with a new group named `name` in `parent`, or with the group `id` renamed.
+pub fn save_group(data: &[u8], key: &[u8], id: Option<&str>, parent: &str, name: &str, now: i64) -> Result<Vec<u8>, Error> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Format("a group needs a name".into()));
+    }
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    let root = db.root_group().ok_or_else(|| Error::Format("no root group".into()))?;
+    match id {
+        Some(id) => {
+            let mut all = vec![];
+            list(&root, &mut all);
+            let g = all.into_iter().find(|g| g.uuid == id).ok_or_else(|| Error::Format("the group is not in the file any more".into()))?;
+            db.update_group(id, name, g.icon_id, g.custom_icon.as_deref(), &g.notes, now)?;
+        }
+        // 48 is the folder icon of KeePass.
+        None => {
+            db.add_group(parent, name, 48, "", now)?;
         }
     }
     db.to_checked_bytes(&key)
+}
+
+impl Vault {
+    /// The file attached to an entry.
+    pub fn attachment(&self, uuid: &str, name: &str) -> Option<Vec<u8>> {
+        self.db.attachment(uuid, name)
+    }
+}
+
+/// KeePass 2 fields for one-time codes from an `otpauth://totp/` address or a bare base32 key,
+/// as they are shown under a QR code or a "key" link. None when the text is neither.
+pub fn otp_fields(text: &str) -> Option<Vec<(&'static str, String)>> {
+    let text = text.trim();
+    let t = if text.starts_with("otpauth://") {
+        Totp::from_uri(text)?
+    } else {
+        Totp { secret: kdbx::otp::base32_decode(text).filter(|s| s.len() >= 10)?, digits: 6, period: 30, algo: kdbx::otp::Algo::Sha1 }
+    };
+    Some(t.to_fields())
+}
+
+/// One account from the export of Google Authenticator: title, user name and code fields.
+pub struct Account {
+    pub title: String,
+    pub user: String,
+    pub fields: Vec<(&'static str, String)>,
+}
+
+/// The time-based accounts in an `otpauth-migration://offline?data=…` address from the export
+/// QR codes of Google Authenticator, and how many counter-based ones were left out.
+pub fn migration(uri: &str) -> Option<(Vec<Account>, usize)> {
+    let data = uri.trim().strip_prefix("otpauth-migration://offline?")?.split('&').find_map(|p| p.strip_prefix("data="))?;
+    let data = percent_decode(data);
+    let data = base64::Engine::decode(&base64::engine::general_purpose::STANDARD_NO_PAD, data.trim_end_matches('=')).ok()?;
+    let (mut found, mut skipped) = (vec![], 0);
+    for (field, value) in protobuf(&data)? {
+        let Proto::Bytes(params) = value else { continue };
+        if field != 1 {
+            continue;
+        }
+        let (mut secret, mut name, mut issuer, mut algo, mut digits, mut kind) = (vec![], String::new(), String::new(), 0, 0, 0);
+        for (f, v) in protobuf(params)? {
+            match (f, v) {
+                (1, Proto::Bytes(b)) => secret = b.to_vec(),
+                (2, Proto::Bytes(b)) => name = String::from_utf8_lossy(b).into_owned(),
+                (3, Proto::Bytes(b)) => issuer = String::from_utf8_lossy(b).into_owned(),
+                (4, Proto::Int(n)) => algo = n,
+                (5, Proto::Int(n)) => digits = n,
+                (6, Proto::Int(n)) => kind = n,
+                _ => {}
+            }
+        }
+        // Type 1 is a counter (HOTP), which KeePass keeps in other fields; 0 and 2 are time based.
+        if kind == 1 || secret.is_empty() {
+            skipped += 1;
+            continue;
+        }
+        let algo = match algo {
+            2 => kdbx::otp::Algo::Sha256,
+            3 => kdbx::otp::Algo::Sha512,
+            _ => kdbx::otp::Algo::Sha1,
+        };
+        let fields = Totp { secret, digits: if digits == 2 { 8 } else { 6 }, period: 30, algo }.to_fields();
+        // Names are often "Issuer:user".
+        let user = name.split_once(':').map(|(_, u)| u.trim().to_string()).unwrap_or(name.clone());
+        let title = if issuer.is_empty() { name.split_once(':').map(|(i, _)| i.trim().to_string()).unwrap_or(name) } else { issuer };
+        found.push(Account { title, user, fields });
+    }
+    Some((found, skipped))
+}
+
+/// The database `data` with an entry for every account of a Google Authenticator export in `group`.
+pub fn import_codes(data: &[u8], key: &[u8], group: &str, uri: &str, now: i64) -> Result<Vec<u8>, Error> {
+    let (accounts, _) = migration(uri).ok_or_else(|| Error::Format("not an export of Google Authenticator".into()))?;
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    for a in accounts {
+        let mut e = db.new_entry();
+        for f in &mut e.fields {
+            match f.key.as_str() {
+                "Title" => f.value = a.title.clone(),
+                "UserName" => f.value = a.user.clone(),
+                _ => {}
+            }
+        }
+        for (k, v) in a.fields {
+            e.fields.push(kdbx::Field { key: k.into(), value: v, protected: k == "TimeOtp-Secret-Base32" });
+        }
+        db.add_entry(group, &e, now)?;
+    }
+    db.to_checked_bytes(&key)
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(n) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(n);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+enum Proto<'a> {
+    Int(u64),
+    Bytes(&'a [u8]),
+}
+
+/// The fields of one protocol buffers message: number and value. None if it is cut short.
+fn protobuf(mut b: &[u8]) -> Option<Vec<(u64, Proto<'_>)>> {
+    fn varint(b: &mut &[u8]) -> Option<u64> {
+        let mut n = 0u64;
+        for shift in (0..64).step_by(7) {
+            let (&byte, rest) = b.split_first()?;
+            *b = rest;
+            n |= ((byte & 0x7f) as u64) << shift;
+            if byte & 0x80 == 0 {
+                return Some(n);
+            }
+        }
+        None
+    }
+    let mut out = vec![];
+    while !b.is_empty() {
+        let tag = varint(&mut b)?;
+        let value = match tag & 7 {
+            0 => Proto::Int(varint(&mut b)?),
+            2 => {
+                let len = varint(&mut b)? as usize;
+                if len > b.len() {
+                    return None;
+                }
+                let (v, rest) = b.split_at(len);
+                b = rest;
+                Proto::Bytes(v)
+            }
+            1 => {
+                b = b.get(8..)?;
+                continue;
+            }
+            5 => {
+                b = b.get(4..)?;
+                continue;
+            }
+            _ => return None,
+        };
+        out.push((tag >> 3, value));
+    }
+    Some(out)
 }
 
 /// A new random password: 20 letters and digits, without look-alike characters.
@@ -172,7 +402,7 @@ fn group_json(g: &Group) -> Value {
         .iter()
         .map(|e| {
             json!({ "id": e.uuid, "title": e.field("Title"), "user": e.field("UserName"), "url": e.field("URL"), "icon": e.icon_id,
-                "custom": e.custom_icon, "tags": e.tags, "expiry": e.expiry.filter(|_| e.expires) })
+                "custom": e.custom_icon, "tags": e.tags, "expiry": e.expiry.filter(|_| e.expires), "totp": Totp::from_entry(e).is_some() })
         })
         .collect();
     json!({ "id": g.uuid, "name": g.name, "tag": tag(&g.name), "icon": g.icon_id, "custom": g.custom_icon,

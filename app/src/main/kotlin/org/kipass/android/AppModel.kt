@@ -16,6 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import android.util.Base64
+import androidx.core.net.toUri
 import org.json.JSONArray
 import org.json.JSONObject
 import javax.crypto.Cipher
@@ -73,6 +75,9 @@ class AppModel(private val app: Application) {
     var group by mutableStateOf<Group?>(null)
     var entry by mutableStateOf<Entry?>(null)
     var settingsOpen by mutableStateOf(false)
+
+    /** The list shows the one-time codes of all entries. */
+    var codes by mutableStateOf(false)
 
     /** The entry editor when it is open. */
     var edit by mutableStateOf<Edit?>(null)
@@ -138,6 +143,7 @@ class AppModel(private val app: Application) {
 
     fun goHome() {
         entry = null
+        codes = false
         group = null
         query = ""
     }
@@ -264,16 +270,54 @@ class AppModel(private val app: Application) {
     }
 
     /** Saves the editor's fields and shows the entry. */
-    fun saveEntry(edit: Edit, fields: List<EditField>) {
+    fun saveEntry(edit: Edit, change: EntryChange) {
         val json = JSONObject()
             .put("id", edit.entry?.id ?: JSONObject.NULL)
             .put("group", edit.group.id)
-            .put("fields", JSONArray(fields.map { JSONObject().put("key", it.key).put("value", it.value).put("secret", it.secret) }))
+            .put("fields", JSONArray(change.fields.map { JSONObject().put("key", it.key).put("value", it.value).put("secret", it.secret) }))
+            .put("icon", change.icon)
+            .put("expiry", change.expiry ?: JSONObject.NULL)
+            .put("attachments", change.attachments?.let { list ->
+                JSONArray(list.map { (name, data) -> JSONObject().put("name", name).put("data", data?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: JSONObject.NULL) })
+            } ?: JSONObject.NULL)
             .toString()
         val old = root?.allEntries().orEmpty().map { it.id }.toSet()
-        change({ saveEntry(edit, fields) }, { before, key -> Native.saveEntry(before, key, json, now()) }) { tree ->
+        change({ saveEntry(edit, change) }, { before, key -> Native.saveEntry(before, key, json, now()) }) { tree ->
             if (this.edit === edit) this.edit = null
             if (edit.entry == null) entry = tree.allEntries().find { it.id !in old }
+        }
+    }
+
+    /** Moves the entry to the recycle bin of the database. */
+    fun deleteEntry(e: Entry) {
+        change({ deleteEntry(e) }, { before, key -> Native.delete(before, key, e.id, false, app.getString(R.string.recycle_bin), now()) }) {
+            if (entry?.id == e.id) entry = null
+        }
+    }
+
+    /** Moves the group with everything in it to the recycle bin. */
+    fun deleteGroup(g: Group) {
+        change({ deleteGroup(g) }, { before, key -> Native.delete(before, key, g.id, true, app.getString(R.string.recycle_bin), now()) })
+    }
+
+    /** A new top-level group, or [g] renamed. */
+    fun saveGroup(g: Group?, name: String) {
+        val parent = root?.id ?: return
+        change({ saveGroup(g, name) }, { before, key -> Native.saveGroup(before, key, g?.id.orEmpty(), parent, name, now()) }) { tree ->
+            if (g == null) {
+                group = tree.groups.find { it.name == name.trim() && it.entries.isEmpty() && it.groups.isEmpty() } ?: group
+                codes = false
+            }
+        }
+    }
+
+    /** Adds an entry for every account of a Google Authenticator export and shows the codes. */
+    fun importCodes(uri: String) {
+        val parent = root?.id ?: return
+        change({ importCodes(uri) }, { before, key -> Native.importCodes(before, key, parent, uri, now()) }) {
+            group = null
+            query = ""
+            codes = true
         }
     }
 
@@ -293,6 +337,10 @@ class AppModel(private val app: Application) {
         scope.launch {
             try {
                 val before = withTimeoutOrNull(30_000) { fetch().await() } ?: return@launch say(R.string.save_unreachable)
+                settings.backupFolder.takeIf { it.isNotEmpty() }?.let { folder ->
+                    val written = withContext(Dispatchers.IO) { runCatching { Backups.write(app, folder.toUri(), databaseName ?: "KiPass", before) } }
+                    if (written.isFailure) say(R.string.backup_failed)
+                }
                 val after = withContext(Dispatchers.Default) { work(before, key) } ?: return@launch say(R.string.save_failed)
                 when (withContext(Dispatchers.IO) { file.replace(before, after) }) {
                     true -> say(R.string.saved)

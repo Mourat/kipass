@@ -18,7 +18,7 @@ class Group(val id: String, val name: String, val icon: IconRef, val groups: Lis
     val sorted: List<Entry> by lazy { (allEntries() + groups.flatMap { it.sorted } + tagged[tag].orEmpty()).distinct().sortedBy { it.title.lowercase() } }
 }
 
-class Entry(val id: String, val title: String, val user: String, val url: String, val icon: IconRef, val tags: List<String>, val expiry: Long?)
+class Entry(val id: String, val title: String, val user: String, val url: String, val icon: IconRef, val tags: List<String>, val expiry: Long?, val totp: Boolean)
 
 class Field(val key: String, val value: String, val secret: Boolean, val empty: Boolean)
 
@@ -53,7 +53,7 @@ fun parseTree(json: String): Group {
         g.icon(),
         g.objects("groups").filter { it.getString("id") != bin }.map(::group),
         g.objects("entries").map {
-            Entry(it.getString("id"), it.getString("title"), it.getString("user"), it.getString("url"), it.icon(), it.strings("tags"), it.time("expiry"))
+            Entry(it.getString("id"), it.getString("title"), it.getString("user"), it.getString("url"), it.icon(), it.strings("tags"), it.time("expiry"), it.getBoolean("totp"))
                 .also { e -> e.tags.forEach { t -> tagged.getOrPut(t) { mutableListOf() } += e } }
         },
         g.getString("tag"),

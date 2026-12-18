@@ -12,8 +12,11 @@ It is the phone companion of [KiPass for Linux](https://github.com/Mourat/kipass
 - Opens KDBX 3.1 and 4.x databases with a master password, a key file or both.
 - The file can be anywhere: phone storage, Google Drive, TeleDisk or any other app that offers files to Android.
   KiPass keeps the last good copy, still encrypted, so your passwords are there without a connection.
-- Groups, quick search, all fields of an entry, one-time codes (TOTP).
-- Adds and edits entries: title, user name, password with a generator, website, notes and fields of your own, hidden or not.
+- Groups, quick search, all fields of an entry.
+- One-time codes (TOTP), as in Google Authenticator: a list of all codes, a QR code or a key adds them to an entry, and the export QR codes of Google Authenticator move all accounts in at once.
+- Adds, edits and deletes entries: title, user name, password with a generator, website, notes, icon, expiry date, attachments and fields of your own. Deleted entries go to the recycle bin of the database.
+- Adds, renames and deletes groups.
+- Backup copies: before each change, a copy of the database goes into a folder you choose. The last 10 stay.
 - Puts an entry into one or several groups. KeePass on the computer shows the first one as the group and the others as tags. The change goes into the newest version of the file, so changes made on the computer stay.
 - A 4-digit PIN of its own, checked as soon as it is typed, instead of the master password, or a fingerprint (Android 11 and newer). After three wrong PINs the master password is needed again.
 - Locks one minute after you leave it, after one minute without a touch, and when the screen goes off. All three can be changed.
@@ -25,7 +28,7 @@ It is the phone companion of [KiPass for Linux](https://github.com/Mourat/kipass
 
 ## Planned
 
-- Expiry dates, attachments and deleting entries in the app.
+- Restoring entries from the recycle bin and the history of an entry.
 
 ## Autofill in Chrome
 

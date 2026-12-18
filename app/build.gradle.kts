@@ -60,6 +60,10 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // The QR scanner of Google Play services: no camera permission, the camera view is not in this app.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // The scanner brings an old Fragment library; results of system pickers need 1.3 or newer.
+    implementation("androidx.fragment:fragment:1.9.2")
     testImplementation("junit:junit:4.13.2")
 }
 

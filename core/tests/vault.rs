@@ -114,3 +114,88 @@ fn adds_and_changes_entries() {
     assert!(save_entry(&data, &key, "{", 10).is_err());
     assert_eq!(kipass_core::generate().len(), 20);
 }
+
+#[test]
+fn deletes_renames_and_attaches() {
+    use kipass_core::{delete, save_group};
+    let data = demo();
+    let v = Vault::open(&data, Some("demo"), None).unwrap();
+    let key = v.key();
+    let bank = v.tree()["root"]["groups"][0]["id"].as_str().unwrap().to_string();
+    let root = v.tree()["root"]["id"].as_str().unwrap().to_string();
+    let id = v.search("банк", 0)[0].clone();
+
+    // Icon, expiry and a new file; then the file is kept by name and another one dropped.
+    let edit = |extra: &str| format!(r#"{{"id":"{id}","fields":[{{"key":"Title","value":"Bank","secret":false}}]{extra}}}"#);
+    let one = save_entry(&data, &key, &edit(r#","icon":12,"expiry":1900000000,"attachments":[{"name":"a.txt","data":"aGVsbG8="}]"#), 5).unwrap();
+    let v = Vault::open_saved(&one, &key).unwrap();
+    assert_eq!(v.attachment(&id, "a.txt").as_deref(), Some(&b"hello"[..]));
+    let e = v.entry(&id).unwrap();
+    assert_eq!(e["expiry"], 1900000000);
+    assert_eq!(v.tree()["root"]["groups"][0]["entries"][0]["icon"], 12);
+    let two = save_entry(&one, &key, &edit(r#","expiry":null,"attachments":[{"name":"a.txt","data":null}]"#), 6).unwrap();
+    let v = Vault::open_saved(&two, &key).unwrap();
+    assert_eq!(v.attachment(&id, "a.txt").as_deref(), Some(&b"hello"[..]));
+    assert!(v.entry(&id).unwrap()["expiry"].is_null());
+    let three = save_entry(&two, &key, &edit(r#","attachments":[]"#), 7).unwrap();
+    assert!(Vault::open_saved(&three, &key).unwrap().attachment(&id, "a.txt").is_none());
+
+    // Groups: new, renamed, deleted with its entry into the bin.
+    let g = save_group(&data, &key, None, &root, " Работа ", 5).unwrap();
+    let v = Vault::open_saved(&g, &key).unwrap();
+    assert!(v.tree().to_string().contains(r#""name":"Работа""#));
+    assert!(save_group(&data, &key, None, &root, "  ", 5).is_err());
+    let r = save_group(&data, &key, Some(&bank), &root, "Банки", 5).unwrap();
+    assert!(Vault::open_saved(&r, &key).unwrap().tree().to_string().contains(r#""name":"Банки""#));
+    let d = delete(&data, &key, &bank, true, "Корзина", 5).unwrap();
+    let v = Vault::open_saved(&d, &key).unwrap();
+    assert!(v.search("банк", 0).is_empty());
+    assert!(v.tree()["bin"].is_string());
+    let d = delete(&data, &key, &id, false, "Корзина", 5).unwrap();
+    assert!(Vault::open_saved(&d, &key).unwrap().search("банк", 0).is_empty());
+    assert!(delete(&data, &key, "nope", false, "Корзина", 5).is_err());
+}
+
+#[test]
+fn reads_keys_and_google_authenticator_exports() {
+    use kipass_core::{import_codes, migration, otp_fields};
+    let f = otp_fields("otpauth://totp/Ex:a?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8").unwrap();
+    assert!(f.contains(&("TimeOtp-Length", "8".into())));
+    assert!(otp_fields(" gezd gnbv gy3t qojq gezd gnbv gy3t qojq ").is_some());
+    assert!(otp_fields("hello").is_none() && otp_fields("https://x").is_none());
+
+    // One TOTP account and one HOTP account, as Google Authenticator writes them.
+    let msg = |secret: &[u8], name: &str, kind: u8| {
+        let mut p = vec![0x0a, secret.len() as u8];
+        p.extend(secret);
+        p.extend([0x12, name.len() as u8]);
+        p.extend(name.as_bytes());
+        p.extend([0x1a, 7]);
+        p.extend(b"Example");
+        p.extend([0x20, 1, 0x28, 1, 0x30, kind]);
+        let mut m = vec![0x0a, p.len() as u8];
+        m.extend(p);
+        m
+    };
+    let mut payload = msg(b"12345678901234567890", "Example:alice", 2);
+    payload.extend(msg(b"12345678901234567890", "bob", 1));
+    payload.extend([0x10, 1]);
+    let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &payload);
+    let uri = format!("otpauth-migration://offline?data={}", b64.replace('+', "%2B").replace('/', "%2F").replace('=', "%3D"));
+    let (found, skipped) = migration(&uri).unwrap();
+    assert_eq!((found.len(), skipped), (1, 1));
+    assert_eq!((found[0].title.as_str(), found[0].user.as_str()), ("Example", "alice"));
+    assert!(migration("otpauth-migration://offline?data=%%%").is_none());
+
+    let data = demo();
+    let v = Vault::open(&data, Some("demo"), None).unwrap();
+    let key = v.key();
+    let root = v.tree()["root"]["id"].as_str().unwrap().to_string();
+    let new = import_codes(&data, &key, &root, &uri, 5).unwrap();
+    let v = Vault::open_saved(&new, &key).unwrap();
+    let id = v.search("alice", 0);
+    assert_eq!(id.len(), 1);
+    assert_eq!(v.totp(&id[0], 59).unwrap().0, "287082");
+    assert!(v.tree().to_string().contains(r#""totp":true"#));
+    assert!(!v.entry(&id[0]).unwrap().to_string().contains("GEZDGNBV"));
+}

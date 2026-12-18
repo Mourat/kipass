@@ -4,7 +4,11 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,13 +76,31 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
     val known = setOf("Title", "UserName", "Password", "URL", "Notes")
     val others = details.fields.filter { f -> !f.empty && f.key !in known && !(details.hasTotp && (f.key == "otp" || f.key.startsWith("TimeOtp-"))) }
 
+    var deleting by remember { mutableStateOf(false) }
+    // The attachment waiting for the place to save it; its data is read only then.
+    var saving by remember { mutableStateOf<String?>(null) }
+    val saveFile = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
+        val name = saving ?: return@rememberLauncherForActivityResult
+        saving = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching { context.contentResolver.openOutputStream(uri, "w")!!.use { it.write(Native.attachment(entry.id, name)!!) } }.isSuccess
+        Toast.makeText(context, if (ok) R.string.file_saved else R.string.save_failed, Toast.LENGTH_SHORT).show()
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp)) {
             IconButton(onBack) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
             Spacer(Modifier.weight(1f))
             val home = model.root?.lines()?.map { it.first }?.find { entry in it.entries }
             if (home != null) IconButton({ model.edit = Edit(entry, home) }) { Icon(painterResource(R.drawable.edit), stringResource(R.string.edit_entry)) }
+            IconButton({ deleting = true }, enabled = !model.saving) { Icon(painterResource(R.drawable.delete), stringResource(R.string.delete_entry)) }
         }
+        if (deleting) AlertDialog(
+            { deleting = false },
+            { TextButton({ deleting = false; model.deleteEntry(entry) }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton({ deleting = false }) { Text(stringResource(R.string.cancel)) } },
+            title = { Text(stringResource(R.string.delete_entry_question)) },
+            text = { Text(stringResource(R.string.delete_entry_text)) },
+        )
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 IconBadge(entry.icon, 72.dp, tint(entry.title))
@@ -101,9 +123,13 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
                     // Tags with the name of a group are shown as groups.
                     val tags = details.tags - model.root?.lines().orEmpty().map { it.first.tag }.toSet()
                     if (tags.isNotEmpty()) add { Value(stringResource(R.string.tags), tags.joinToString(", ")) }
-                    if (details.attachments.isNotEmpty()) add { Value(stringResource(R.string.attachments), details.attachments.joinToString("\n")) }
                 },
             )
+            Block(details.attachments.map { name -> {
+                Value(stringResource(R.string.attachment), name, selectable = false, onClick = { saving = name; saveFile.launch(name) }) {
+                    IconButton({ saving = name; saveFile.launch(name) }, Modifier.padding(end = 4.dp)) { Icon(painterResource(R.drawable.save), stringResource(R.string.save_file)) }
+                }
+            } })
             val dates = listOfNotNull(
                 details.expiry?.let { (if (it < now()) R.string.expired else R.string.expires) to it },
                 details.modified?.let { R.string.modified to it },

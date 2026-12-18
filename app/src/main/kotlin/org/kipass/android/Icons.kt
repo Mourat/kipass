@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Material symbols with the meaning of the 69 standard KeePass icons, in KeePass order. */
-private val standard = intArrayOf(
+internal val standard = intArrayOf(
     R.drawable.key, R.drawable.public_, R.drawable.warning, R.drawable.dns, R.drawable.bookmark, // 0
     R.drawable.forum, R.drawable.extension, R.drawable.article, R.drawable.hub, R.drawable.badge,
     R.drawable.draft, R.drawable.photo_camera, R.drawable.sensors, R.drawable.vpn_key, R.drawable.bolt, // 10

@@ -2,7 +2,7 @@
 
 use crate::Vault;
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jbyteArray, jlong, jstring};
+use jni::sys::{jboolean, jbyteArray, jlong, jstring};
 use jni::JNIEnv;
 use kdbx::Error;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -109,6 +109,55 @@ pub extern "system" fn Java_org_kipass_android_Native_saveEntry(mut env: JNIEnv,
     let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
     let edit = arg(&mut env, &edit);
     let new = catch_unwind(|| crate::save_entry(&data, &key, &edit, now));
+    byte_array(&env, new.ok().and_then(Result::ok))
+}
+
+/// The new file without the entry or group (`group` true), which goes to the recycle bin; or null.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_delete(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, id: JString, group: jboolean, bin: JString, now: jlong) -> jbyteArray {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    let (id, bin) = (arg(&mut env, &id), arg(&mut env, &bin));
+    let new = catch_unwind(|| crate::delete(&data, &key, &id, group != 0, &bin, now));
+    byte_array(&env, new.ok().and_then(Result::ok))
+}
+
+/// The new file with a new group in `parent` (`id` empty) or the group `id` renamed; or null.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_saveGroup(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, id: JString, parent: JString, name: JString, now: jlong) -> jbyteArray {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    let (id, parent, name) = (arg(&mut env, &id), arg(&mut env, &parent), arg(&mut env, &name));
+    let new = catch_unwind(|| crate::save_group(&data, &key, Some(id.as_str()).filter(|i| !i.is_empty()), &parent, &name, now));
+    byte_array(&env, new.ok().and_then(Result::ok))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_attachment(mut env: JNIEnv, _: JClass, id: JString, name: JString) -> jbyteArray {
+    let (id, name) = (arg(&mut env, &id), arg(&mut env, &name));
+    let data = open_vault().as_ref().and_then(|v| v.attachment(&id, &name));
+    byte_array(&env, data)
+}
+
+/// JSON object of KeePass fields for one-time codes from a QR code or a key; null if it is neither.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_otpFields(mut env: JNIEnv, _: JClass, text: JString) -> jstring {
+    let text = arg(&mut env, &text);
+    let json = crate::otp_fields(&text).map(|f| serde_json::Value::Object(f.into_iter().map(|(k, v)| (k.to_string(), v.into())).collect()).to_string());
+    string(&env, json.as_deref())
+}
+
+/// "found skipped" for an export of Google Authenticator; null if it is not one.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_codesIn(mut env: JNIEnv, _: JClass, uri: JString) -> jstring {
+    let uri = arg(&mut env, &uri);
+    string(&env, crate::migration(&uri).map(|(found, skipped)| format!("{} {skipped}", found.len())).as_deref())
+}
+
+/// The new file with an entry for every account of the export in `group`; or null.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_importCodes(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, group: JString, uri: JString, now: jlong) -> jbyteArray {
+    let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
+    let (group, uri) = (arg(&mut env, &group), arg(&mut env, &uri));
+    let new = catch_unwind(|| crate::import_codes(&data, &key, &group, &uri, now));
     byte_array(&env, new.ok().and_then(Result::ok))
 }
 

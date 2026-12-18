@@ -326,6 +326,7 @@ dependencies = [
 name = "kipass-core"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "jni",
  "kdbx",
  "serde_json",

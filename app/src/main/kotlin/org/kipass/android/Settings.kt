@@ -21,6 +21,9 @@ class Settings(context: Context) {
     var lockOnScreenOff by saved(true)
     var checkUpdates by saved(true)
 
+    /** Folder (a document tree address) that gets a copy of the database before each change; empty for none. */
+    var backupFolder by saved("")
+
     /** The user does not want a PIN; do not ask after every unlock. */
     var pinDeclined by saved(false)
 
@@ -34,7 +37,13 @@ class Settings(context: Context) {
 
         override fun setValue(thisRef: Settings, property: KProperty<*>, value: T) {
             state.value = value
-            prefs.edit { if (value is Int) putInt(property.name, value) else putBoolean(property.name, value as Boolean) }
+            prefs.edit {
+                when (value) {
+                    is Int -> putInt(property.name, value)
+                    is String -> putString(property.name, value)
+                    else -> putBoolean(property.name, value as Boolean)
+                }
+            }
         }
     }
 }

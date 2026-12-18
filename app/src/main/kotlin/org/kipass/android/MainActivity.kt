@@ -7,7 +7,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import android.content.Intent
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -33,6 +35,13 @@ class MainActivity : ComponentActivity() {
 
     /** Here and not in a screen: the app can lock itself while the picker is open. */
     val pickDatabase = registerForActivityResult(OpenDocument()) { it?.let(model::choose) }
+
+    /** The folder for backup copies; kept here because the app may lock while the system picker is open. */
+    val pickBackupFolder = registerForActivityResult(OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        model.settings.backupFolder = uri.toString()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

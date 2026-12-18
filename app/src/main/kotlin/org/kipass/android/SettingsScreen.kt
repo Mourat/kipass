@@ -134,7 +134,20 @@ fun SettingsScreen(model: AppModel) {
             )
             Part(
                 R.string.database,
-                listOf { Option(R.drawable.encrypted, model.databaseName.orEmpty(), stringResource(R.string.other_database), { (activity as MainActivity).pickDatabase.launch(arrayOf("*/*")) }) },
+                listOf(
+                    { Option(R.drawable.encrypted, model.databaseName.orEmpty(), stringResource(R.string.other_database), { (activity as MainActivity).pickDatabase.launch(arrayOf("*/*")) }) },
+                    {
+                        val folder = settings.backupFolder.takeIf { it.isNotEmpty() }?.let { folderName(it) }
+                        Option(R.drawable.save, stringResource(R.string.backups), folder?.let { stringResource(R.string.backups_on, it) } ?: stringResource(R.string.backups_off), {
+                            (activity as MainActivity).pickBackupFolder.launch(null)
+                        }) {
+                            if (folder != null) TextButton({
+                                runCatching { activity.contentResolver.releasePersistableUriPermission(settings.backupFolder.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                                settings.backupFolder = ""
+                            }) { Text(stringResource(R.string.turn_off)) }
+                        }
+                    },
+                ),
             )
             val updater = model.updater
             Part(
@@ -213,3 +226,6 @@ private fun Content(icon: Int, title: String, text: String?, action: Modifier, t
         trailing()
     }
 }
+
+/** The last part of a folder address from the system picker, for example "Download/KiPass". */
+private fun folderName(uri: String) = android.net.Uri.decode(uri.substringAfterLast("/tree/")).substringAfter(':').ifEmpty { "/" }
