@@ -44,6 +44,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -130,7 +132,8 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
         // A new list starts from the top, but the place is kept after a visit to an entry.
         val place = if (searching) "?" + model.query else group?.id.orEmpty()
         val state = rememberSaveable(place, saver = LazyListState.Saver) { LazyListState() }
-        LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(start = 16.dp, end = 16.dp, bottom = if (picker == null) 96.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (searching) {
                 val found = model.found()
                 if (found.isEmpty()) message(R.string.nothing_found)
@@ -150,6 +153,13 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
                 if (shown.isEmpty()) message(R.string.empty_group)
                 entries(shown, openEntry, picker == null)
             }
+        }
+        if (picker == null) ExtendedFloatingActionButton(
+            { Text(stringResource(R.string.new_entry)) },
+            { Icon(painterResource(R.drawable.note_add), null) },
+            { keyboard.clearFocus(); model.edit = Edit(null, group ?: root) },
+            Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
         }
     } } }
 }

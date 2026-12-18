@@ -48,16 +48,17 @@ class MainActivity : ComponentActivity() {
                         NewPinScreen(model, R.string.not_now, onDismiss = { model.offerPin = false; model.settings.pinDeclined = true })
                     } else {
                         AnimatedContent(
-                            if (model.settingsOpen) model.settings else model.entry,
+                            if (model.settingsOpen) model.settings else model.edit ?: model.entry,
                             transitionSpec = {
                                 val side = if (targetState != null) 1 else -1
                                 (slideInHorizontally { side * it / 6 } + fadeIn()) togetherWith (slideOutHorizontally { -side * it / 6 } + fadeOut())
                             },
-                            contentKey = { if (it is Entry) it.id else it },
+                            contentKey = { if (it is Entry) it.id else if (it is Edit) "edit" else it },
                             label = "screen",
                         ) { shown ->
                             when (shown) {
                                 is Settings -> SettingsScreen(model)
+                                is Edit -> EditScreen(model, shown)
                                 is Entry -> {
                                     BackHandler { model.entry = null }
                                     EntryScreen(model, shown, onBack = { model.entry = null })

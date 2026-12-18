@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -72,7 +73,12 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
     val others = details.fields.filter { f -> !f.empty && f.key !in known && !(details.hasTotp && (f.key == "otp" || f.key.startsWith("TimeOtp-"))) }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        IconButton(onBack, Modifier.padding(4.dp)) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
+        Row(Modifier.fillMaxWidth().padding(4.dp)) {
+            IconButton(onBack) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
+            Spacer(Modifier.weight(1f))
+            val home = model.root?.lines()?.map { it.first }?.find { entry in it.entries }
+            if (home != null) IconButton({ model.edit = Edit(entry, home) }) { Icon(painterResource(R.drawable.edit), stringResource(R.string.edit_entry)) }
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 IconBadge(entry.icon, 72.dp, tint(entry.title))

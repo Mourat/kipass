@@ -16,6 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.crypto.Cipher
 
 /** The state of the app. It lives as long as the process; all functions are for the main thread. */
@@ -72,6 +74,9 @@ class AppModel(private val app: Application) {
     var entry by mutableStateOf<Entry?>(null)
     var settingsOpen by mutableStateOf(false)
 
+    /** The entry editor when it is open. */
+    var edit by mutableStateOf<Edit?>(null)
+
     // Hiding and locking
 
     private var shown = false
@@ -124,6 +129,7 @@ class AppModel(private val app: Application) {
         usePassword = false
         offerPin = false
         settingsOpen = false
+        edit = null
         waiting = null
         Native.close()
         fetching = null
@@ -254,10 +260,32 @@ class AppModel(private val app: Application) {
 
     /** The change goes into the file as it is now, so changes made on the computer stay. */
     fun setGroups(entry: Entry, home: Group, others: List<Group>) {
+        change({ setGroups(entry, home, others) }, { before, key -> Native.setGroups(before, key, entry.id, home.id, others.joinToString("\n") { it.id }, now()) })
+    }
+
+    /** Saves the editor's fields and shows the entry. */
+    fun saveEntry(edit: Edit, fields: List<EditField>) {
+        val json = JSONObject()
+            .put("id", edit.entry?.id ?: JSONObject.NULL)
+            .put("group", edit.group.id)
+            .put("fields", JSONArray(fields.map { JSONObject().put("key", it.key).put("value", it.value).put("secret", it.secret) }))
+            .toString()
+        val old = root?.allEntries().orEmpty().map { it.id }.toSet()
+        change({ saveEntry(edit, fields) }, { before, key -> Native.saveEntry(before, key, json, now()) }) { tree ->
+            if (this.edit === edit) this.edit = null
+            if (edit.entry == null) entry = tree.allEntries().find { it.id !in old }
+        }
+    }
+
+    /**
+     * Applies [work] to the newest file and writes the result. Changes made on the computer stay,
+     * because the change is made to the file as it is now. [done] runs once the new tree is shown.
+     */
+    private fun change(retry: () -> Unit, work: (ByteArray, ByteArray) -> ByteArray?, done: (Group) -> Unit = {}) {
         val key = Native.key()
         if (saving || key == null) return
         if (!file.writable) {
-            waiting = { setGroups(entry, home, others) }
+            waiting = retry
             return
         }
         saving = true
@@ -265,7 +293,7 @@ class AppModel(private val app: Application) {
         scope.launch {
             try {
                 val before = withTimeoutOrNull(30_000) { fetch().await() } ?: return@launch say(R.string.save_unreachable)
-                val after = withContext(Dispatchers.Default) { Native.setGroups(before, key, entry.id, home.id, others.joinToString("\n") { it.id }, now()) } ?: return@launch say(R.string.save_failed)
+                val after = withContext(Dispatchers.Default) { work(before, key) } ?: return@launch say(R.string.save_failed)
                 when (withContext(Dispatchers.IO) { file.replace(before, after) }) {
                     true -> say(R.string.saved)
                     false -> return@launch say(R.string.save_failed)
@@ -276,7 +304,7 @@ class AppModel(private val app: Application) {
                     return@launch
                 }
                 val tree = withContext(Dispatchers.Default) { if (Native.openSaved(after, key) == null) parseTree(Native.tree()!!) else null }
-                if (root == null) Native.close() else if (tree != null) show(tree)
+                if (root == null) Native.close() else if (tree != null) show(tree).also { done(tree) }
             } finally {
                 saving = false
             }

@@ -43,6 +43,7 @@ fun tint(name: String): Tint {
 }
 
 // Made with the Material 3 "vibrant" rules from the colour of the app icon, #1F6586.
+// The light surfaces are lighter than the rules give: white cards on a pale blue page.
 private val Light = lightColorScheme(
     primary = Color(0xFF00658B),
     onPrimary = Color(0xFFFFFFFF),
@@ -73,12 +74,12 @@ private val Light = lightColorScheme(
     outline = Color(0xFF677A86),
     outlineVariant = Color(0xFFB6C9D7),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFFF5FAFF),
+    surfaceBright = Color(0xFFFFFFFF),
     surfaceDim = Color(0xFFCFDCE6),
-    surfaceContainer = Color(0xFFE3F0FA),
-    surfaceContainerHigh = Color(0xFFDDEAF4),
-    surfaceContainerHighest = Color(0xFFD7E4EF),
-    surfaceContainerLow = Color(0xFFE9F5FF),
+    surfaceContainer = Color(0xFFEDF4FA),
+    surfaceContainerHigh = Color(0xFFE6EFF7),
+    surfaceContainerHighest = Color(0xFFE0EBF4),
+    surfaceContainerLow = Color(0xFFF3F8FC),
     surfaceContainerLowest = Color(0xFFFFFFFF),
 )
 

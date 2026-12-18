@@ -113,4 +113,18 @@
     <string name="theme_system">Как в телефоне</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
+    <string name="new_entry">Новая запись</string>
+    <string name="edit_entry">Изменить запись</string>
+    <string name="save">Сохранить</string>
+    <string name="title">Название</string>
+    <string name="generate_password">Придумать пароль</string>
+    <string name="more_fields">Дополнительные поля</string>
+    <string name="add_field">Добавить поле</string>
+    <string name="field_name">Название поля</string>
+    <string name="field_value">Значение</string>
+    <string name="hide_value">Скрывать значение</string>
+    <string name="delete_field">Удалить поле</string>
+    <string name="discard_changes">Выйти без сохранения?</string>
+    <string name="discard">Не сохранять</string>
+    <string name="keep_editing">Продолжить</string>
 </resources>

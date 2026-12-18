@@ -1,7 +1,7 @@
 //! Runs on databases made here, with made-up passwords.
 
 use kdbx::{CompositeKey, Database, Error};
-use kipass_core::{set_groups, Vault};
+use kipass_core::{save_entry, set_groups, Vault};
 
 fn demo() -> Vec<u8> {
     let mut db = Database::new(4, "Demo");
@@ -81,4 +81,36 @@ fn puts_an_entry_into_several_groups_and_keeps_the_rest() {
 
     assert!(set_groups(&file, &key, &e.uuid, "no such group", &[], 0).is_err());
     assert!(set_groups(&file, &[7; 32], &e.uuid, &mail, &[], 0).is_err());
+}
+
+#[test]
+fn adds_and_changes_entries() {
+    let data = demo();
+    let v = Vault::open(&data, Some("demo"), None).unwrap();
+    let key = v.key();
+    let bank = v.tree()["root"]["groups"][0]["id"].as_str().unwrap().to_string();
+    let id = v.search("банк", 0)[0].clone();
+    let fields = r#"[{"key":"Title","value":"Почта","secret":false},{"key":"Password","value":"p4ss","secret":false},
+        {"key":"PIN","value":"1234","secret":true},{"key":" ","value":"dropped","secret":false}]"#;
+
+    let added = save_entry(&data, &key, &format!(r#"{{"id":null,"group":"{bank}","fields":{fields}}}"#), 10).unwrap();
+    let v = Vault::open_saved(&added, &key).unwrap();
+    let new = v.search("почта", 0);
+    assert_eq!(new.len(), 1);
+    assert_eq!(v.value(&new[0], "Password"), Some("p4ss"));
+    let e = v.entry(&new[0]).unwrap();
+    assert_eq!(e["path"], serde_json::json!(["Bank"]));
+    let pin = e["fields"].as_array().unwrap().iter().find(|f| f["key"] == "PIN").unwrap();
+    assert_eq!(pin["secret"], true);
+    assert!(!added.windows(7).any(|w| w == b"dropped"));
+
+    let changed = save_entry(&data, &key, &format!(r#"{{"id":"{id}","group":"","fields":{fields}}}"#), 10).unwrap();
+    let v = Vault::open_saved(&changed, &key).unwrap();
+    assert_eq!(v.search("банк", 0).len(), 0);
+    assert_eq!(v.value(&id, "Title"), Some("Почта"));
+    assert_eq!(v.value(&id, "UserName"), Some(""));
+
+    assert!(save_entry(&data, &key, r#"{"id":"nope","group":"","fields":[]}"#, 10).is_err());
+    assert!(save_entry(&data, &key, "{", 10).is_err());
+    assert_eq!(kipass_core::generate().len(), 20);
 }

@@ -116,6 +116,45 @@ pub fn set_groups(data: &[u8], key: &[u8], entry: &str, home: &str, others: &[&s
     db.to_checked_bytes(&key)
 }
 
+/// The database `data` with an entry saved from the editor. `edit` is JSON:
+/// `{"id": null or the entry, "group": where a new entry goes, "fields": [{"key", "value", "secret"}]}`.
+/// The fields replace all fields of the entry; the old version goes to its history.
+pub fn save_entry(data: &[u8], key: &[u8], edit: &str, now: i64) -> Result<Vec<u8>, Error> {
+    let bad = |what: &str| Error::Format(format!("bad entry: {what}"));
+    let edit: Value = serde_json::from_str(edit).map_err(|e| bad(&e.to_string()))?;
+    let key = CompositeKey::from_bytes(key)?;
+    let mut db = Database::open(data, &key)?;
+    let standard = db.new_entry();
+    let mut fields = vec![];
+    for f in edit["fields"].as_array().ok_or_else(|| bad("fields"))? {
+        let name = f["key"].as_str().ok_or_else(|| bad("key"))?.trim();
+        let value = f["value"].as_str().ok_or_else(|| bad("value"))?;
+        if name.is_empty() || fields.iter().any(|x: &kdbx::Field| x.key == name) {
+            continue;
+        }
+        let protected = f["secret"].as_bool().unwrap_or(false) || standard.fields.iter().any(|s| s.key == name && s.protected);
+        fields.push(kdbx::Field { key: name.to_string(), value: value.to_string(), protected });
+    }
+    match edit["id"].as_str() {
+        Some(id) => {
+            let root = db.root_group().ok_or_else(|| bad("no root"))?;
+            let mut e = find(&root, id, &mut vec![]).ok_or_else(|| Error::Format("the entry is not in the file any more".into()))?.1.clone();
+            e.fields = fields;
+            db.update_entry(&e, now)?;
+        }
+        None => {
+            let e = Entry { fields, ..standard };
+            db.add_entry(edit["group"].as_str().ok_or_else(|| bad("group"))?, &e, now)?;
+        }
+    }
+    db.to_checked_bytes(&key)
+}
+
+/// A new random password: 20 letters and digits, without look-alike characters.
+pub fn generate() -> String {
+    kdbx::generator::generate(&kdbx::generator::Options::default()).unwrap_or_default()
+}
+
 /// The name of a group as a tag. Tags are separated by these two characters.
 /// shortcut: groups with the same name share a tag, use ids in custom data if that matters.
 fn tag(name: &str) -> String {

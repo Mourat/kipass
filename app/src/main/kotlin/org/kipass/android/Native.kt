@@ -17,6 +17,11 @@ object Native {
 
     /** The file [data] with the entry in the group [home] and also in [others], ids one per line; null when that is not possible. */
     external fun setGroups(data: ByteArray, key: ByteArray, entry: String, home: String, others: String, now: Long): ByteArray?
+    /** The file [data] with an entry saved from the editor, as JSON (see core `save_entry`); null when that is not possible. */
+    external fun saveEntry(data: ByteArray, key: ByteArray, edit: String, now: Long): ByteArray?
+
+    /** A new random password. */
+    external fun generate(): String
     external fun close()
     external fun tree(): String?
     external fun search(text: String, now: Long): String?
