@@ -141,11 +141,11 @@ fn deletes_renames_and_attaches() {
     assert!(Vault::open_saved(&three, &key).unwrap().attachment(&id, "a.txt").is_none());
 
     // Groups: new, renamed, deleted with its entry into the bin.
-    let g = save_group(&data, &key, None, &root, " Работа ", 5).unwrap();
+    let g = save_group(&data, &key, None, &root, " Работа ", "", 5).unwrap();
     let v = Vault::open_saved(&g, &key).unwrap();
     assert!(v.tree().to_string().contains(r#""name":"Работа""#));
-    assert!(save_group(&data, &key, None, &root, "  ", 5).is_err());
-    let r = save_group(&data, &key, Some(&bank), &root, "Банки", 5).unwrap();
+    assert!(save_group(&data, &key, None, &root, "  ", "", 5).is_err());
+    let r = save_group(&data, &key, Some(&bank), &root, "Банки", "", 5).unwrap();
     assert!(Vault::open_saved(&r, &key).unwrap().tree().to_string().contains(r#""name":"Банки""#));
     let d = delete(&data, &key, &bank, true, "Корзина", 5).unwrap();
     let v = Vault::open_saved(&d, &key).unwrap();
@@ -242,4 +242,32 @@ fn generator_history_bin_copy_and_key() {
     let data = kipass_core::change_key(&data, &pw, &new, 900).unwrap();
     assert!(kipass_core::Vault::open(&data, Some("test"), None).is_err());
     assert!(kipass_core::Vault::open(&data, Some("other"), None).is_ok());
+}
+
+#[test]
+fn icons_of_the_kipass_set() {
+    let pw = kipass_core::make_key("test", None).unwrap();
+    let data = kipass_core::create("Test", "test").unwrap();
+    let root = Vault::open(&data, Some("test"), None).unwrap().tree()["root"]["id"].as_str().unwrap().to_string();
+    // A 1x1 PNG.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let icon = format!(r#"{{"custom": {{"name": "shopping_cart", "png": "{png}"}}}}"#);
+    let data = kipass_core::save_group(&data, &pw, None, &root, "Покупки", &icon, 10).unwrap();
+    let data = kipass_core::save_entry(&data, &pw, &format!(r#"{{"group": "{root}", "fields": [{{"key": "Title", "value": "Shop"}}], "icon": 0, "custom": {{"name": "shopping_cart", "png": "{png}"}}}}"#), 20).unwrap();
+    let t = Vault::open(&data, Some("test"), None).unwrap().tree();
+    let id = t["icons"].as_object().unwrap().iter().find(|(_, n)| *n == "shopping_cart").unwrap().0.clone();
+    assert_eq!(t["icons"].as_object().unwrap().len(), 1, "one picture for both");
+    let g = &t["root"]["groups"].as_array().unwrap().iter().find(|g| g["name"] == "Покупки").unwrap().clone();
+    assert_eq!(g["custom"], id.as_str());
+    let e = t["root"]["entries"][0].clone();
+    assert_eq!(e["custom"], id.as_str());
+    // Back to a standard icon; renaming without an icon keeps it.
+    let eid = e["id"].as_str().unwrap();
+    let data = kipass_core::save_entry(&data, &pw, &format!(r#"{{"id": "{eid}", "fields": [{{"key": "Title", "value": "Shop"}}], "icon": 1, "custom": null}}"#), 30).unwrap();
+    let gid = g["id"].as_str().unwrap();
+    let data = kipass_core::save_group(&data, &pw, Some(gid), &root, "Магазины", "", 40).unwrap();
+    let t = Vault::open(&data, Some("test"), None).unwrap().tree();
+    assert!(t["root"]["entries"][0]["custom"].is_null());
+    assert_eq!(t["root"]["groups"].as_array().unwrap().iter().find(|g| g["name"] == "Магазины").unwrap()["custom"], id.as_str());
+    assert!(kipass_core::save_group(&data, &pw, None, &root, "X", r#"{"custom": {"name": "x", "png": "AAAA"}}"#, 50).is_err());
 }

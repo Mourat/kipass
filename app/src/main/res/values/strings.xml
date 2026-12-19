@@ -211,4 +211,6 @@
     <string name="passwords_differ">The passwords differ</string>
     <string name="new_database">Create a new database</string>
     <string name="new_database_text">Remember the master password: without it the database cannot be opened.</string>
+    <string name="icons_by_meaning">Icons by meaning</string>
+    <string name="icons_keepass">KeePass icons</string>
 </resources>

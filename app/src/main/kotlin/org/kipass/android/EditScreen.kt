@@ -78,7 +78,7 @@ class Edit(val entry: Entry?, val group: Group)
 data class EditField(val key: String, val value: String, val secret: Boolean)
 
 /** What the editor saves. [attachments] is null when they did not change; a null file keeps the one of that name. */
-class EntryChange(val fields: List<EditField>, val icon: Int, val expiry: Long?, val attachments: List<Pair<String, ByteArray?>>?)
+class EntryChange(val fields: List<EditField>, val icon: IconRef, val expiry: Long?, val attachments: List<Pair<String, ByteArray?>>?)
 
 private val STANDARD = listOf("Title", "UserName", "Password", "URL", "Notes")
 private const val MAX_FILE = 20 shl 20
@@ -105,7 +105,7 @@ fun EditScreen(model: AppModel, edit: Edit) {
         val standard = STANDARD.map { k -> start.find { it.key == k } ?: EditField(k, "", k == "Password") }
         mutableStateListOf(*(standard + start.filter { it.key !in STANDARD }).map { Line(it.key, it.value, it.secret) }.toTypedArray())
     }
-    var icon by remember(edit) { mutableStateOf(edit.entry?.icon?.id ?: 0) }
+    var icon by remember(edit) { mutableStateOf(edit.entry?.icon ?: IconRef(0, null)) }
     var expiry by remember(edit) { mutableStateOf(details?.expiry) }
     val files = remember(edit) { mutableStateListOf(*details?.attachments.orEmpty().map { it to null as ByteArray? }.toTypedArray()) }
     val result = {
@@ -165,7 +165,7 @@ fun EditScreen(model: AppModel, edit: Edit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.clip(CircleShape).clickable { choosingIcon = true }) {
-                    IconBadge(if (icon == edit.entry?.icon?.id) edit.entry.icon else IconRef(icon, null), 56.dp, tint(line("Title").value))
+                    IconBadge(icon, 56.dp, tint(line("Title").value))
                 }
                 TextButton({ choosingIcon = true }, Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.change_icon)) }
             }
@@ -241,15 +241,7 @@ fun EditScreen(model: AppModel, edit: Edit) {
         title = { Text(stringResource(R.string.discard_changes)) },
     )
     if (generating) GeneratorSheet(model, { typed(line("Password"), it) }) { generating = false }
-    if (choosingIcon) ModalBottomSheet({ choosingIcon = false }) {
-        LazyVerticalGrid(GridCells.Adaptive(64.dp), contentPadding = PaddingValues(12.dp)) {
-            items(standard.size) { i ->
-                Box(Modifier.padding(6.dp).clip(CircleShape).clickable { icon = i; choosingIcon = false }, contentAlignment = Alignment.Center) {
-                    IconBadge(IconRef(i, null), 52.dp, if (i == icon) tint("") else Tint(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface))
-                }
-            }
-        }
-    }
+    if (choosingIcon) IconPicker(icon, { choosingIcon = false }) { icon = it }
     if (choosingDate) {
         val state = rememberDatePickerState((expiry ?: now()) * 1000)
         DatePickerDialog(

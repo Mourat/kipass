@@ -16,6 +16,7 @@ It is the phone companion of [KiPass for Linux](https://github.com/Mourat/kipass
 - One-time codes (TOTP), as in Google Authenticator: a list of all codes, a QR code or a key adds them to an entry, and the export QR codes of Google Authenticator move all accounts in at once.
 - Adds, edits and deletes entries: title, user name, password with a generator, website, notes, icon, expiry date, attachments and fields of your own. Deleted entries go to the recycle bin of the database.
 - Adds, renames and deletes groups.
+- Icons by meaning for groups and entries: banks, shopping, mail, work, travel, health and more. The database keeps the picture of the icon, so KeePass on the computer shows it too.
 - Password generator: length, character sets, no look-alike characters, no repeats. The strength of every password is shown in bits.
 - History of an entry: every save keeps the old version, and an old version can be put back.
 - Recycle bin and expired entries in the side menu. Entries come back out of the bin into any group, or the bin is emptied.

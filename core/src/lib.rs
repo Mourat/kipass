@@ -36,7 +36,12 @@ impl Vault {
 
     /// Groups and entries without any protected value.
     pub fn tree(&self) -> Value {
-        json!({ "name": self.db.name(), "bin": self.db.recycle_bin(), "root": group_json(&self.root) })
+        // Icons of the KiPass set by id; the app draws them itself instead of their pictures.
+        let icons: serde_json::Map<String, Value> = custom_icons(&self.db)
+            .filter(|i| i.child_text("Name").starts_with(OWN_ICON))
+            .map(|i| (i.child_text("UUID").to_string(), Value::from(&i.child_text("Name")[OWN_ICON.len()..])))
+            .collect();
+        json!({ "name": self.db.name(), "bin": self.db.recycle_bin(), "root": group_json(&self.root), "icons": icons })
     }
 
     /// Ids of the entries that match the quick search, as in KiPass for Linux. The recycle bin is left out.
@@ -118,7 +123,8 @@ pub fn set_groups(data: &[u8], key: &[u8], entry: &str, home: &str, others: &[&s
 
 /// The database `data` with an entry saved from the editor. `edit` is JSON:
 /// `{"id": null or the entry, "group": where a new entry goes, "fields": [{"key", "value", "secret"}],
-///   "icon": standard icon number, "expiry": null or Unix seconds,
+///   "icon": standard icon number, "custom": null to drop a custom icon or {"name", "png" in base64} for one of the KiPass set,
+///   "expiry": null or Unix seconds,
 ///   "attachments": [{"name", "data": null to keep the current file of that name, or base64}]}`.
 /// Only "fields" is required. The fields replace all fields of the entry; the old version goes to its history.
 pub fn save_entry(data: &[u8], key: &[u8], edit: &str, now: i64) -> Result<Vec<u8>, Error> {
@@ -126,6 +132,7 @@ pub fn save_entry(data: &[u8], key: &[u8], edit: &str, now: i64) -> Result<Vec<u
     let edit: Value = serde_json::from_str(edit).map_err(|e| bad(&e.to_string()))?;
     let key = CompositeKey::from_bytes(key)?;
     let mut db = Database::open(data, &key)?;
+    let custom = custom_choice(&mut db, &edit)?;
     let standard = db.new_entry();
     let mut fields = vec![];
     for f in edit["fields"].as_array().ok_or_else(|| bad("fields"))? {
@@ -159,6 +166,9 @@ pub fn save_entry(data: &[u8], key: &[u8], edit: &str, now: i64) -> Result<Vec<u
         if let Some(icon) = edit["icon"].as_u64().map(|i| i as u32).filter(|i| *i != e.icon_id) {
             e.icon_id = icon;
             e.custom_icon = None;
+        }
+        if let Some(c) = &custom {
+            e.custom_icon = c.clone();
         }
         if let Some(v) = edit.get("expiry") {
             e.expires = !v.is_null();
@@ -200,26 +210,28 @@ pub fn delete(data: &[u8], key: &[u8], id: &str, group: bool, bin_name: &str, no
 }
 
 /// The database `data` with a new group named `name` in `parent`, or with the group `id` renamed.
-pub fn save_group(data: &[u8], key: &[u8], id: Option<&str>, parent: &str, name: &str, now: i64) -> Result<Vec<u8>, Error> {
+/// `icon` is JSON as in `save_entry` ("icon" and "custom"); empty keeps the icon.
+pub fn save_group(data: &[u8], key: &[u8], id: Option<&str>, parent: &str, name: &str, icon: &str, now: i64) -> Result<Vec<u8>, Error> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Error::Format("a group needs a name".into()));
     }
+    let icon: Value = if icon.is_empty() { Value::Null } else { serde_json::from_str(icon).map_err(|_| Error::Format("bad icon".into()))? };
     let key = CompositeKey::from_bytes(key)?;
     let mut db = Database::open(data, &key)?;
-    let root = db.root_group().ok_or_else(|| Error::Format("no root group".into()))?;
-    match id {
-        Some(id) => {
-            let mut all = vec![];
-            list(&root, &mut all);
-            let g = all.into_iter().find(|g| g.uuid == id).ok_or_else(|| Error::Format("the group is not in the file any more".into()))?;
-            db.update_group(id, name, g.icon_id, g.custom_icon.as_deref(), &g.notes, now)?;
-        }
+    let custom = custom_choice(&mut db, &icon)?;
+    let id = match id {
+        Some(id) => id.to_string(),
         // 48 is the folder icon of KeePass.
-        None => {
-            db.add_group(parent, name, 48, "", now)?;
-        }
-    }
+        None => db.add_group(parent, name, 48, "", now)?,
+    };
+    let root = db.root_group().ok_or_else(|| Error::Format("no root group".into()))?;
+    let mut all = vec![];
+    list(&root, &mut all);
+    let g = all.into_iter().find(|g| g.uuid == id).ok_or_else(|| Error::Format("the group is not in the file any more".into()))?;
+    let number = icon["icon"].as_u64().map_or(g.icon_id, |n| n as u32);
+    let custom = custom.unwrap_or_else(|| g.custom_icon.clone());
+    db.update_group(&id, name, number, custom.as_deref(), &g.notes, now)?;
     db.to_checked_bytes(&key)
 }
 
@@ -507,6 +519,48 @@ impl Vault {
                 "samePassword": v.field("Password") == now }))
             .collect();
         Value::Array(list)
+    }
+}
+
+/// Names of the icons of the KiPass set start with this; the rest is the name of the symbol.
+const OWN_ICON: &str = "kipass:";
+
+fn custom_icons(db: &Database) -> impl Iterator<Item = &kdbx::xml::Element> {
+    db.xml.child("Meta").and_then(|m| m.child("CustomIcons")).into_iter().flat_map(|c| c.children_named("Icon"))
+}
+
+/// The id of the icon `name` of the KiPass set. A missing one is added with its PNG picture, which
+/// KeePass shows; the id comes from the name, so the same icon has the same id in every database.
+fn own_icon(db: &mut Database, icon: &Value) -> Result<String, Error> {
+    let bad = || Error::Format("bad icon".into());
+    let name = format!("{OWN_ICON}{}", icon["name"].as_str().ok_or_else(bad)?);
+    if let Some(i) = custom_icons(db).find(|i| i.child_text("Name") == name) {
+        return Ok(i.child_text("UUID").to_string());
+    }
+    let b64 = &base64::engine::general_purpose::STANDARD;
+    let png = base64::Engine::decode(b64, icon["png"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
+    if !png.starts_with(b"\x89PNG") {
+        return Err(bad());
+    }
+    let uuid = base64::Engine::encode(b64, &kdbx::sha256(&[name.as_bytes()])[..16]);
+    let meta = db.xml.child_mut("Meta").ok_or_else(bad)?;
+    if meta.child("CustomIcons").is_none() {
+        meta.children.push(kdbx::xml::Element::new("CustomIcons"));
+    }
+    let mut el = kdbx::xml::Element::new("Icon");
+    el.children.push(kdbx::xml::Element::leaf("UUID", &uuid));
+    el.children.push(kdbx::xml::Element::leaf("Data", &base64::Engine::encode(b64, &png)));
+    el.children.push(kdbx::xml::Element::leaf("Name", &name));
+    meta.child_mut("CustomIcons").ok_or_else(bad)?.children.push(el);
+    Ok(uuid)
+}
+
+/// What `"custom"` of an edit asks: None keeps the icon, Some(None) drops the custom one, Some(Some(id)) sets it.
+fn custom_choice(db: &mut Database, edit: &Value) -> Result<Option<Option<String>>, Error> {
+    match edit.get("custom") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(icon) => Ok(Some(Some(own_icon(db, icon)?))),
     }
 }
 

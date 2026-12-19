@@ -3,7 +3,8 @@ package org.kipass.android
 import org.json.JSONArray
 import org.json.JSONObject
 
-class IconRef(val id: Int, val custom: String?)
+/** A standard KeePass icon [id], or a picture [custom] of the database; [own] names it when it is one of the KiPass set. */
+data class IconRef(val id: Int, val custom: String?, val own: String? = null)
 
 /** [tag] marks entries that are also in this group; [tagged] has all entries by tag. */
 class Group(val id: String, val name: String, val icon: IconRef, val groups: List<Group>, val entries: List<Entry>, val tag: String, private val tagged: Map<String, List<Entry>>) {
@@ -50,12 +51,13 @@ private fun JSONObject.text(key: String): String? = if (isNull(key)) null else g
 private fun JSONObject.time(key: String): Long? = if (isNull(key)) null else getLong(key)
 private fun JSONObject.strings(key: String): List<String> = getJSONArray(key).let { a -> a.map { a.getString(it) } }
 private fun JSONObject.objects(key: String): List<JSONObject> = getJSONArray(key).let { a -> a.map { a.getJSONObject(it) } }
-private fun JSONObject.icon() = IconRef(getInt("icon"), text("custom"))
 
 /** The root group without the recycle bin. */
 fun parseTree(json: String): Group {
     val o = JSONObject(json)
     val bin = o.text("bin")
+    val own = o.optJSONObject("icons")
+    fun JSONObject.icon() = text("custom").let { c -> IconRef(getInt("icon"), c, c?.let { own?.optString(it)?.ifEmpty { null } }) }
     val tagged = HashMap<String, MutableList<Entry>>()
     var binGroup: Group? = null
     // Entries in the bin do not count for the categories of their tags.

@@ -1,5 +1,6 @@
 package org.kipass.android
 
+import androidx.compose.ui.draw.clip
 import android.widget.Toast
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -208,6 +209,10 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
 private fun GroupDialog(model: AppModel, g: Group?, close: () -> Unit) {
     var name by remember { mutableStateOf(g?.name.orEmpty()) }
     var deleting by remember { mutableStateOf(false) }
+    val start = g?.icon ?: IconRef(48, null)
+    var icon by remember { mutableStateOf(start) }
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) IconPicker(icon, { choosing = false }) { icon = it }
     if (deleting && g != null) AlertDialog(
         close,
         { TextButton({ close(); model.deleteGroup(g) }) { Text(stringResource(R.string.delete)) } },
@@ -216,11 +221,15 @@ private fun GroupDialog(model: AppModel, g: Group?, close: () -> Unit) {
         text = { Text(stringResource(R.string.delete_group_text)) },
     ) else AlertDialog(
         close,
-        { TextButton({ close(); model.saveGroup(g, name) }, enabled = name.isNotBlank() && name.trim() != g?.name) { Text(stringResource(R.string.save)) } },
+        { TextButton({ close(); model.saveGroup(g, name, icon.takeIf { it != start }) }, enabled = name.isNotBlank() && (name.trim() != g?.name || icon != start)) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(close) { Text(stringResource(R.string.cancel)) } },
         title = { Text(stringResource(if (g == null) R.string.new_group else R.string.edit_group)) },
         text = {
             Column {
+                Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.clip(CircleShape).clickable { choosing = true }) { IconBadge(icon, 48.dp, tint(name)) }
+                    TextButton({ choosing = true }, Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.change_icon)) }
+                }
                 OutlinedTextField(name, { name = it; model.onTouched() }, label = { Text(stringResource(R.string.group_name)) }, singleLine = true)
                 if (g != null) TextButton({ deleting = true }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.delete_group), color = MaterialTheme.colorScheme.error) }
             }

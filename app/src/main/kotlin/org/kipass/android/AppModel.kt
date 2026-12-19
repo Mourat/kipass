@@ -275,7 +275,11 @@ class AppModel(private val app: Application) {
             .put("id", edit.entry?.id ?: JSONObject.NULL)
             .put("group", edit.group.id)
             .put("fields", JSONArray(change.fields.map { JSONObject().put("key", it.key).put("value", it.value).put("secret", it.secret) }))
-            .put("icon", change.icon)
+            .apply {
+                // An icon left as it was keeps a picture of the database that is not of the KiPass set.
+                val icon = if (change.icon == edit.entry?.icon) JSONObject().put("icon", change.icon.id) else iconJson(app, change.icon)
+                icon.keys().forEach { put(it, icon.get(it)) }
+            }
             .put("expiry", change.expiry ?: JSONObject.NULL)
             .put("attachments", change.attachments?.let { list ->
                 JSONArray(list.map { (name, data) -> JSONObject().put("name", name).put("data", data?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: JSONObject.NULL) })
@@ -300,10 +304,11 @@ class AppModel(private val app: Application) {
         change({ deleteGroup(g) }, { before, key -> Native.delete(before, key, g.id, true, app.getString(R.string.recycle_bin), now()) })
     }
 
-    /** A new top-level group, or [g] renamed. */
-    fun saveGroup(g: Group?, name: String) {
+    /** A new top-level group, or [g] renamed; [icon] null keeps the icon. */
+    fun saveGroup(g: Group?, name: String, icon: IconRef?) {
         val parent = root?.id ?: return
-        change({ saveGroup(g, name) }, { before, key -> Native.saveGroup(before, key, g?.id.orEmpty(), parent, name, now()) }) { tree ->
+        val json = icon?.let { iconJson(app, it).toString() }.orEmpty()
+        change({ saveGroup(g, name, icon) }, { before, key -> Native.saveGroup(before, key, g?.id.orEmpty(), parent, name, json, now()) }) { tree ->
             if (g == null) {
                 group = tree.groups.find { it.name == name.trim() && it.entries.isEmpty() && it.groups.isEmpty() } ?: group
                 special = null

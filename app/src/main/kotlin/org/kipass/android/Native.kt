@@ -23,8 +23,8 @@ object Native {
     /** The file without the entry or the group ([group] true), which go to the recycle bin named [bin]; null when not possible. */
     external fun delete(data: ByteArray, key: ByteArray, id: String, group: Boolean, bin: String, now: Long): ByteArray?
 
-    /** The file with a new group [name] in [parent] ([id] empty) or with the group [id] renamed. */
-    external fun saveGroup(data: ByteArray, key: ByteArray, id: String, parent: String, name: String, now: Long): ByteArray?
+    /** The file with a new group [name] in [parent] ([id] empty) or with the group [id] renamed; [icon] is JSON or empty to keep it. */
+    external fun saveGroup(data: ByteArray, key: ByteArray, id: String, parent: String, name: String, icon: String, now: Long): ByteArray?
 
     /** The file with entries for all accounts of a Google Authenticator export address in [group]. */
     external fun importCodes(data: ByteArray, key: ByteArray, group: String, uri: String, now: Long): ByteArray?

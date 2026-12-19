@@ -210,4 +210,6 @@
     <string name="passwords_differ">Пароли не совпадают</string>
     <string name="new_database">Создать новую базу</string>
     <string name="new_database_text">Запомните мастер-пароль: без него базу не открыть.</string>
+    <string name="icons_by_meaning">Значки по смыслу</string>
+    <string name="icons_keepass">Значки KeePass</string>
 </resources>

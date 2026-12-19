@@ -123,10 +123,10 @@ pub extern "system" fn Java_org_kipass_android_Native_delete(mut env: JNIEnv, _:
 
 /// The new file with a new group in `parent` (`id` empty) or the group `id` renamed; or null.
 #[no_mangle]
-pub extern "system" fn Java_org_kipass_android_Native_saveGroup(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, id: JString, parent: JString, name: JString, now: jlong) -> jbyteArray {
+pub extern "system" fn Java_org_kipass_android_Native_saveGroup(mut env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray, id: JString, parent: JString, name: JString, icon: JString, now: jlong) -> jbyteArray {
     let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
-    let (id, parent, name) = (arg(&mut env, &id), arg(&mut env, &parent), arg(&mut env, &name));
-    let new = catch_unwind(|| crate::save_group(&data, &key, Some(id.as_str()).filter(|i| !i.is_empty()), &parent, &name, now));
+    let (id, parent, name, icon) = (arg(&mut env, &id), arg(&mut env, &parent), arg(&mut env, &name), arg(&mut env, &icon));
+    let new = catch_unwind(|| crate::save_group(&data, &key, Some(id.as_str()).filter(|i| !i.is_empty()), &parent, &name, &icon, now));
     byte_array(&env, new.ok().and_then(Result::ok))
 }
 
