@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Deferred
@@ -14,6 +15,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import android.util.Base64
@@ -252,6 +255,7 @@ class AppModel(private val app: Application) {
             else -> return R.string.error_damaged
         }
         if (used === fresh) file.save(used)
+        shownBytes = used
         val tree = parseTree(Native.tree()!!)
         withContext(Dispatchers.Main) {
             staleSince = if (used === fresh) null else file.savedAt
@@ -266,7 +270,7 @@ class AppModel(private val app: Application) {
 
     /** The change goes into the file as it is now, so changes made on the computer stay. */
     fun setGroups(entry: Entry, home: Group, others: List<Group>) {
-        change({ setGroups(entry, home, others) }, { before, key -> Native.setGroups(before, key, entry.id, home.id, others.joinToString("\n") { it.id }, now()) })
+        change({ setGroups(entry, home, others) }, { before, key -> Native.setGroups(before, key, entry.id, home.id, others.joinToString("\n") { it.id }, now()) }, id = entry.id)
     }
 
     /** Saves the editor's fields and shows the entry. */
@@ -286,7 +290,7 @@ class AppModel(private val app: Application) {
             } ?: JSONObject.NULL)
             .toString()
         val old = root?.allEntries().orEmpty().map { it.id }.toSet()
-        change({ saveEntry(edit, change) }, { before, key -> Native.saveEntry(before, key, json, now()) }) { tree ->
+        change({ saveEntry(edit, change) }, { before, key -> Native.saveEntry(before, key, json, now()) }, id = edit.entry?.id) { tree ->
             if (this.edit === edit) this.edit = null
             if (edit.entry == null) entry = tree.allEntries().find { it.id !in old }
         }
@@ -347,12 +351,12 @@ class AppModel(private val app: Application) {
 
     /** Puts the older version [index] of the entry back; the current one goes to the history. */
     fun restoreVersion(e: Entry, index: Int) {
-        change({ restoreVersion(e, index) }, { before, key -> Native.restore(before, key, e.id, index.toLong(), now()) })
+        change({ restoreVersion(e, index) }, { before, key -> Native.restore(before, key, e.id, index.toLong(), now()) }, id = e.id)
     }
 
     /** Moves an entry out of the recycle bin into [to]. */
     fun restoreEntry(e: Entry, to: Group) {
-        change({ restoreEntry(e, to) }, { before, key -> Native.moveEntry(before, key, e.id, to.id, now()) }) { tree ->
+        change({ restoreEntry(e, to) }, { before, key -> Native.moveEntry(before, key, e.id, to.id, now()) }, id = e.id) { tree ->
             entry = tree.allEntries().find { it.id == e.id }
         }
     }
@@ -367,7 +371,7 @@ class AppModel(private val app: Application) {
         scope.launch {
             val keyFile = if (file.keyFileName == null) null else withContext(Dispatchers.IO) { file.keyFile() } ?: return@launch say(R.string.error_key_file)
             val next = withContext(Dispatchers.Default) { Native.makeKey(password, keyFile) } ?: return@launch say(R.string.save_failed)
-            change({ changeKey(password) }, { before, key -> Native.changeKey(before, key, next, now()) }, next) {
+            change({ changeKey(password) }, { before, key -> Native.changeKey(before, key, next, now()) }, next, background = false) {
                 unlocker.forget()
                 pinForgotten()
                 offerPin = true
@@ -376,42 +380,97 @@ class AppModel(private val app: Application) {
         }
     }
 
+    /** Bytes of the database as it is shown: the next change is shown made to them at once. */
+    private var shownBytes: ByteArray? = null
+    private val previews = Mutex()
+    private val writes = Mutex()
+    private var queued = 0
+    private var failed = false
+    private var written: ByteArray? = null
+
+    /** Entries whose change is still being written to the file, with the number of such changes. */
+    val writing = mutableStateMapOf<String, Int>()
+
     /**
-     * Applies [work] to the newest file and writes the result. Changes made on the computer stay,
-     * because the change is made to the file as it is now. [done] runs once the new tree is shown.
+     * Shows [work] made at once and writes it in the background, one change after another, so the user can go on.
+     * Each change is made again to the newest file, so changes made on the computer stay. [done] runs on the shown tree.
+     * A [background] of false waits for the file first: for a new master password, which must not be shown before it is written.
      */
-    private fun change(retry: () -> Unit, work: (ByteArray, ByteArray) -> ByteArray?, next: ByteArray? = null, done: (Group) -> Unit = {}) {
-        val key = Native.key()
-        if (saving || key == null) return
+    private fun change(retry: () -> Unit, work: (ByteArray, ByteArray) -> ByteArray?, next: ByteArray? = null, id: String? = null, background: Boolean = true, done: (Group) -> Unit = {}) {
+        val key = Native.key() ?: return
         if (!file.writable) {
             waiting = retry
             return
         }
-        saving = true
+        if (!background && saving) return
         // Not stopped by a lock: a file must not stay half written.
         scope.launch {
+            var ids = emptyList<String>()
+            previews.withLock {
+                if (background) {
+                    val base = shownBytes ?: return@launch
+                    val preview = withContext(Dispatchers.Default) { work(base, key) } ?: return@launch say(R.string.save_failed)
+                    val tree = withContext(Dispatchers.Default) { if (Native.openSaved(preview, next ?: key) == null) parseTree(Native.tree()!!) else null }
+                        ?: return@launch say(R.string.save_failed)
+                    val old = root?.allEntries().orEmpty().map { it.id }.toSet()
+                    ids = listOfNotNull(id) + tree.allEntries().map { it.id }.filter { it !in old }
+                    shownBytes = preview
+                    show(tree)
+                    done(tree)
+                }
+                ids.forEach { writing[it] = (writing[it] ?: 0) + 1 }
+                queued++
+                saving = true
+            }
             try {
-                val before = withTimeoutOrNull(30_000) { fetch().await() } ?: return@launch say(R.string.save_unreachable)
-                settings.backupFolder.takeIf { it.isNotEmpty() }?.let { folder ->
-                    val written = withContext(Dispatchers.IO) { runCatching { Backups.write(app, folder.toUri(), databaseName ?: "KiPass", before) } }
-                    if (written.isFailure) say(R.string.backup_failed)
-                }
-                val after = withContext(Dispatchers.Default) { work(before, key) } ?: return@launch say(R.string.save_failed)
-                when (withContext(Dispatchers.IO) { file.replace(before, after) }) {
-                    true -> say(R.string.saved)
-                    false -> return@launch say(R.string.save_failed)
-                    null -> return@launch say(R.string.save_unknown)
-                }
-                if (root == null) {
-                    if (shown) fetch()
-                    return@launch
-                }
-                val tree = withContext(Dispatchers.Default) { if (Native.openSaved(after, next ?: key) == null) parseTree(Native.tree()!!) else null }
-                if (root == null) Native.close() else if (tree != null) show(tree).also { done(tree) }
+                writes.withLock { write(work, key) }
             } finally {
-                saving = false
+                ids.forEach { val n = (writing[it] ?: 1) - 1; if (n <= 0) writing.remove(it) else writing[it] = n }
+                previews.withLock {
+                    if (--queued == 0) settle(background, next ?: key, done)
+                }
             }
         }
+    }
+
+    /** Makes the change to the newest file and writes it. */
+    private suspend fun write(work: (ByteArray, ByteArray) -> ByteArray?, key: ByteArray) {
+        val before = withTimeoutOrNull(30_000) { fetch().await() } ?: return fail(R.string.save_unreachable)
+        settings.backupFolder.takeIf { it.isNotEmpty() }?.let { folder ->
+            val backup = withContext(Dispatchers.IO) { runCatching { Backups.write(app, folder.toUri(), databaseName ?: "KiPass", before) } }
+            if (backup.isFailure) say(R.string.backup_failed)
+        }
+        val after = withContext(Dispatchers.Default) { work(before, key) } ?: return fail(R.string.save_failed)
+        when (withContext(Dispatchers.IO) { file.replace(before, after) }) {
+            true -> written = after
+            false -> fail(R.string.save_failed)
+            null -> fail(R.string.save_unknown)
+        }
+    }
+
+    private fun fail(text: Int) {
+        failed = true
+        say(text)
+    }
+
+    /** All changes are written: shows the file as it is now, or reloads it if a change could not be written. */
+    private suspend fun settle(background: Boolean, key: ByteArray, done: (Group) -> Unit) {
+        val last = written
+        val bad = failed
+        written = null
+        failed = false
+        saving = false
+        if (root == null) return
+        if (bad) {
+            if (background) load { Native.openSaved(it, Native.key() ?: key) }
+            return
+        }
+        last ?: return
+        say(R.string.saved)
+        val tree = withContext(Dispatchers.Default) { if (Native.openSaved(last, key) == null) parseTree(Native.tree()!!) else null } ?: return
+        shownBytes = last
+        show(tree)
+        if (!background) done(tree)
     }
 
     /** Replaces the tree and keeps the place in it. */

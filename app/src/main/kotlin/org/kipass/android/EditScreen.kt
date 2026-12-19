@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -158,9 +157,9 @@ fun EditScreen(model: AppModel, edit: Edit) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(close) { Icon(painterResource(R.drawable.close), stringResource(R.string.cancel)) }
             Text(stringResource(if (edit.entry == null) R.string.new_entry else R.string.edit_entry), Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
-            Button({ model.saveEntry(edit, result()) }, Modifier.padding(end = 8.dp), enabled = !model.saving) {
-                if (model.saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.save))
-            }
+            // The form closes once the change is shown; a second tap before that must not add the entry twice.
+            var sent by remember { mutableStateOf(false) }
+            Button({ sent = true; model.saveEntry(edit, result()) }, Modifier.padding(end = 8.dp), enabled = !sent) { Text(stringResource(R.string.save)) }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

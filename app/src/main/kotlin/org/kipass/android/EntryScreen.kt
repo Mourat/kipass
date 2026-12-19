@@ -101,14 +101,14 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
             Spacer(Modifier.weight(1f))
             val home = model.root?.lines()?.map { it.first }?.find { entry in it.entries }
             if (inBin) {
-                TextButton({ restoring = true }, enabled = !model.saving) {
+                TextButton({ restoring = true }) {
                     Icon(painterResource(R.drawable.restore_from_trash), null, Modifier.padding(end = 8.dp))
                     Text(stringResource(R.string.restore))
                 }
-                IconButton({ deleting = true }, enabled = !model.saving) { Icon(painterResource(R.drawable.delete_forever), stringResource(R.string.delete_forever)) }
+                IconButton({ deleting = true }) { Icon(painterResource(R.drawable.delete_forever), stringResource(R.string.delete_forever)) }
             } else {
                 if (home != null) IconButton({ model.edit = Edit(entry, home) }) { Icon(painterResource(R.drawable.edit), stringResource(R.string.edit_entry)) }
-                IconButton({ deleting = true }, enabled = !model.saving) { Icon(painterResource(R.drawable.delete), stringResource(R.string.delete_entry)) }
+                IconButton({ deleting = true }) { Icon(painterResource(R.drawable.delete), stringResource(R.string.delete_entry)) }
                 Box {
                     IconButton({ menu = true }) { Icon(painterResource(R.drawable.more_vert), stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {
@@ -116,7 +116,6 @@ fun EntryScreen(model: AppModel, entry: Entry, onBack: () -> Unit) {
                             { Text(stringResource(R.string.duplicate)) },
                             { menu = false; model.duplicate(entry) },
                             leadingIcon = { Icon(painterResource(R.drawable.content_copy), null) },
-                            enabled = !model.saving,
                         )
                         DropdownMenuItem(
                             { Text(stringResource(R.string.history_count, history.size)) },
@@ -187,10 +186,9 @@ private fun GroupsLine(model: AppModel, entry: Entry) {
     val groups = (model.root ?: return).let { root -> remember(root) { root.groups.flatMap { it.lines() } } }
     val now = groups.map { it.first }.filter { it.has(entry) }
     var choosing by remember { mutableStateOf(false) }
-    Value(stringResource(R.string.groups), now.joinToString(", ") { it.name }.ifEmpty { stringResource(R.string.no_groups) }, onClick = { if (!model.saving) choosing = true }) {
+    Value(stringResource(R.string.groups), now.joinToString(", ") { it.name }.ifEmpty { stringResource(R.string.no_groups) }, onClick = { choosing = true }) {
         Box(Modifier.padding(end = 4.dp).size(48.dp), contentAlignment = Alignment.Center) {
-            if (model.saving) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-            else Icon(painterResource(R.drawable.expand_more), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(painterResource(R.drawable.expand_more), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (!choosing) return

@@ -59,6 +59,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -151,7 +153,7 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
             if (searching) {
                 val found = model.found()
                 if (found.isEmpty()) message(R.string.nothing_found)
-                entries(found, openEntry, picker == null)
+                entries(found, openEntry, picker == null, writing = model.writing)
             } else {
                 if (picker != null && group == null) {
                     item { Text(stringResource(if (picker.fitting.isEmpty()) R.string.fill_choose else R.string.fill_for, picker.place), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium) }
@@ -162,14 +164,14 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
                         val title = special?.let { stringResource(it.title) } ?: group?.name ?: stringResource(R.string.all_entries)
                         Text(title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (group != null && picker == null && special == null) IconButton({ naming = group }) { Icon(painterResource(R.drawable.edit), stringResource(R.string.edit_group)) }
-                        if (special == Special.BIN && root.bin?.allEntries().orEmpty().isNotEmpty()) TextButton({ emptying = true }, enabled = !model.saving) { Text(stringResource(R.string.empty_bin), color = MaterialTheme.colorScheme.error) }
+                        if (special == Special.BIN && root.bin?.allEntries().orEmpty().isNotEmpty()) TextButton({ emptying = true }) { Text(stringResource(R.string.empty_bin), color = MaterialTheme.colorScheme.error) }
                         if (group != null || special != null) IconButton({ model.group = null; model.special = null }) { Icon(painterResource(R.drawable.close), stringResource(R.string.all_entries)) }
                     }
                 }
                 if (special == Special.EXPIRED) {
                     val expired = root.sorted.filter { it.expiry != null && it.expiry < now() }
                     if (expired.isEmpty()) message(R.string.no_expired)
-                    entries(expired, openEntry, true)
+                    entries(expired, openEntry, true, writing = model.writing)
                 } else if (special == Special.BIN) {
                     val deleted = root.bin?.allEntries().orEmpty().sortedBy { it.title.lowercase() }
                     if (deleted.isEmpty()) message(R.string.bin_empty)
@@ -182,7 +184,7 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
                 } else {
                     val shown = (group ?: root).sorted
                     if (shown.isEmpty()) message(R.string.empty_group)
-                    entries(shown, openEntry, picker == null)
+                    entries(shown, openEntry, picker == null, writing = model.writing)
                 }
             }
         }
@@ -254,7 +256,7 @@ private fun ImportCodes(model: AppModel) {
                         else -> Toast.makeText(context, R.string.import_not_export, Toast.LENGTH_LONG).show()
                     }
                 }
-            }, Modifier.padding(top = 4.dp), enabled = !model.saving) { Text(stringResource(R.string.import_codes)) }
+            }, Modifier.padding(top = 4.dp)) { Text(stringResource(R.string.import_codes)) }
         }
     }
     found?.let { (uri, counts) ->
@@ -327,11 +329,15 @@ private fun MenuLine(icon: IconRef, name: String, count: Int, depth: Int, chosen
     badge = { Text(count.toString()) },
 )
 
-private fun LazyListScope.entries(list: List<Entry>, open: (Entry) -> Unit, copy: Boolean, key: String = "") = itemsIndexed(list, { _, e -> key + e.id }) { i, e ->
+private fun LazyListScope.entries(list: List<Entry>, open: (Entry) -> Unit, copy: Boolean, key: String = "", writing: Map<String, Int> = emptyMap()) = itemsIndexed(list, { _, e -> key + e.id }) { i, e ->
     val context = LocalContext.current
     val expired = e.expiry != null && e.expiry < now()
     val subtitle = listOfNotNull(stringResource(R.string.expired).takeIf { expired }, e.user.ifEmpty { e.url }.ifEmpty { null }).joinToString(" · ")
     Line(i, list.size, e.icon, e.title.ifEmpty { stringResource(R.string.no_title) }, subtitle, { open(e) }) {
+        if (e.id in writing) {
+            val saving = stringResource(R.string.saving)
+            CircularProgressIndicator(Modifier.padding(horizontal = 4.dp).size(20.dp).semantics { contentDescription = saving }, strokeWidth = 2.dp)
+        }
         if (copy) IconButton({ copySecret(context, Native.value(e.id, "Password").orEmpty()) }, Modifier.padding(end = 4.dp)) {
             Icon(painterResource(R.drawable.content_copy), stringResource(R.string.copy_password), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
