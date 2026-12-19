@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/kdbx", "crates/kipass"]
+members = ["crates/kdbx", "crates/kipass", "crates/kipass-agent"]
 
 # Crypto is far too slow unoptimised (Argon2, AES-KDF), so optimise dependencies even in debug builds.
 [profile.dev.package."*"]

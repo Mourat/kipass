@@ -4,6 +4,7 @@
 //! program does not know about is written back unchanged. `model` offers typed,
 //! read-only views of the groups and entries for the user interface.
 
+pub mod agents;
 mod attach;
 pub mod autotype;
 mod crypto;
@@ -61,6 +62,6 @@ pub(crate) fn b64_decode(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(s.trim()).ok()
 }
 
-pub(crate) fn b64_encode(b: &[u8]) -> String {
+pub fn b64_encode(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }

@@ -182,3 +182,13 @@ Update	Обновить	Mettre à jour
 Updating…	Обновление…	Mise à jour…
 Could not update KiPass.	Не удалось обновить KiPass.	Impossible de mettre à jour KiPass.
 Open the download page	Открыть страницу загрузки	Ouvrir la page de téléchargement
+Open to _AI agents	Открыть для _ИИ-агентов	Ouvrir aux _agents IA
+Agents get a read-only copy of this group and the groups in it, opened with the agents' code. They never get the master password.	Агенты получают копию этой категории и вложенных в неё только для чтения, она открывается кодом для агентов. Мастер-пароль они не получают никогда.	Les agents reçoivent une copie en lecture seule de ce groupe et de ses sous-groupes, ouverte avec le code des agents. Ils n'obtiennent jamais le mot de passe principal.
+Agents' code:	Код для агентов:	Code des agents :
+Copy code	Скопировать код	Copier le code
+New code	Новый код	Nouveau code
+A new code is made when you click OK. Agents need the new code.	Новый код появится после нажатия «ОК». Агентам понадобится новый код.	Un nouveau code est créé quand vous cliquez sur OK. Les agents auront besoin du nouveau code.
+Agents' code	Код для агентов	Code des agents
+Give it to the agents' program once:\nkipass-agent setup {file}\n\nThe settings of any group open to agents show it again.	Один раз передайте его программе для агентов:\nkipass-agent setup {file}\n\nЕго снова можно посмотреть в настройках любой категории, открытой для агентов.	Donnez-le une fois au programme des agents :\nkipass-agent setup {file}\n\nLes réglages de tout groupe ouvert aux agents l'affichent à nouveau.
+The database was saved, but the copy for agents could not be written.\n\n{error}	База сохранена, но копию для агентов записать не удалось.\n\n{error}	La base a été enregistrée, mais la copie pour les agents n'a pas pu être écrite.\n\n{error}
+Close	Закрыть	Fermer

@@ -68,9 +68,34 @@ cargo build --release
 Needs Rust (https://rustup.rs) and GTK 4.10 or newer. The program asks for the master password
 and/or key file in the same way KeePass does.
 
+## Access for AI agents
+
+Mark a group as "Open to AI agents" in its settings. KiPass then makes an agents' code and, on
+every save, writes `<name>.agents.kdbx` next to the database: a copy of only the marked groups,
+without history, locked with that code. Agents never get the master password or the other groups.
+
+On the machine where an agent works (a server without a screen is fine), `kipass-agent` reads that
+copy, read only. It opens the file again for every request, so a synced folder can hand over the
+newest version, and it writes every request to a journal.
+
+```bash
+cargo build --release -p kipass-agent
+kipass-agent setup /path/to/name.agents.kdbx   # asks for the agents' code once
+kipass-agent list                              # what agents may read
+kipass-agent get "GitHub token"                # the password; or: get NAME FIELD
+kipass-agent env "OpenAI"                      # the entry's own fields as shell variables
+kipass-agent ssh "Servers/prod" -- uptime      # connect with the entry's key; the key is not shown
+kipass-agent log                               # who took what, and when
+kipass-agent mcp                               # MCP server for Claude Code, Codex and others
+```
+
+An SSH entry has a private key in a field named `SSH Key` or as an attached file, the server in
+`Host` or the URL (`ssh://host:port`), optionally `Port`, and the login as the user name.
+
 ## Crates
 
 - `crates/kipass` - the GTK4 application. Menu structure, icons and texts come from KeePass 2 and its official Russian and French translations.
+- `crates/kipass-agent` - read-only command line client and MCP server for AI agents.
 - `crates/kdbx` - KDBX 3.1 / 4.x reader and writer (AES-256, ChaCha20, Argon2d/Argon2id, AES-KDF,
   HMAC blocks, protected fields). Unknown XML elements survive a load/save cycle unchanged.
 
