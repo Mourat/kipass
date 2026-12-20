@@ -94,7 +94,7 @@ internal sealed class EditView : UserControl
         body.Children.Add(Input(L.T("title"), "Title"));
         body.Children.Add(Input(L.T("user_name"), "UserName"));
         var password = Get("Password");
-        var box = new PasswordBox { Header = L.T("password"), Password = password.Value, PasswordRevealMode = PasswordRevealMode.Peek };
+        var box = new PasswordBox { Header = L.T("password"), Password = password.Value };
         var quality = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         void Strength() => quality.Content = password.Value.Length > 0 ? Ui.Quality(password.Value) : null;
         box.PasswordChanged += (_, _) => { password.Value = box.Password; model.Touch(); Strength(); };
@@ -104,12 +104,34 @@ internal sealed class EditView : UserControl
         {
             if (await Dialogs.Generate() is { } made) box.Password = made;
         };
-        body.Children.Add(box);
+        body.Children.Add(WithEye(box));
         body.Children.Add(quality);
         body.Children.Add(generate);
         body.Children.Add(Input(L.T("website"), "URL"));
         body.Children.Add(Input(L.T("notes"), "Notes", true));
         body.Children.Add(ExpiryRow());
+    }
+
+    /// The box with an eye button that keeps the value shown until pressed again. The built-in Peek button
+    /// shows it only while held, and WinUI hides that button for a value that was not typed in this session.
+    static Grid WithEye(PasswordBox box)
+    {
+        box.PasswordRevealMode = PasswordRevealMode.Hidden;
+        var glyph = new FontIcon { Glyph = Ui.Show, FontSize = 14 };
+        var eye = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = glyph, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6, 0, 0, 0) };
+        ToolTipService.SetToolTip(eye, L.T("show_password"));
+        eye.Click += (_, _) =>
+        {
+            var shown = eye.IsChecked == true;
+            box.PasswordRevealMode = shown ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
+            glyph.Glyph = shown ? Ui.Hide : Ui.Show;
+            ToolTipService.SetToolTip(eye, L.T(shown ? "hide_password" : "show_password"));
+        };
+        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        row.Children.Add(box);
+        Grid.SetColumn(eye, 1);
+        row.Children.Add(eye);
+        return row;
     }
 
     void SetIcon(IconRef r)
@@ -199,9 +221,9 @@ internal sealed class EditView : UserControl
         panel.Children.Add(top);
         if (l.Secret)
         {
-            var value = new PasswordBox { Header = L.T("field_value"), Password = l.Value, PasswordRevealMode = PasswordRevealMode.Peek };
+            var value = new PasswordBox { Header = L.T("field_value"), Password = l.Value };
             value.PasswordChanged += (_, _) => { l.Value = value.Password; model.Touch(); };
-            panel.Children.Add(value);
+            panel.Children.Add(WithEye(value));
         }
         else
         {
