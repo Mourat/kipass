@@ -110,7 +110,7 @@
     <string name="saved">Сохранено</string>
     <string name="appearance">Оформление</string>
     <string name="theme">Тема</string>
-    <string name="theme_system">Как в телефоне</string>
+    <string name="theme_system">Как в системе</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
     <string name="new_entry">Новая запись</string>

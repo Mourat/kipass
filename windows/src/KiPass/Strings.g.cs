@@ -116,7 +116,7 @@ internal static partial class L
         ["saved"] = ["Saved", "Сохранено", "Enregistré"],
         ["appearance"] = ["Appearance", "Оформление", "Apparence"],
         ["theme"] = ["Theme", "Тема", "Thème"],
-        ["theme_system"] = ["As in the system", "Как в телефоне", "Comme le système"],
+        ["theme_system"] = ["As in the system", "Как в системе", "Comme le système"],
         ["theme_light"] = ["Light", "Светлая", "Clair"],
         ["theme_dark"] = ["Dark", "Тёмная", "Sombre"],
         ["new_entry"] = ["New entry", "Новая запись", "Nouvelle entrée"],
