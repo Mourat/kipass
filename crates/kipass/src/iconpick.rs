@@ -1,27 +1,29 @@
-//! Choose one of the 69 standard KeePass icons (KeePass `IconPickerForm`).
+//! Choose one of the 69 standard icon numbers of KeePass (KeePass `IconPickerForm`), drawn as symbols.
 
 use crate::{icons, strings};
 use gtk4::{self as gtk, prelude::*};
 
 pub const ICON_COUNT: u32 = 69;
 
-/// Small picture of standard icon `id` for buttons.
-pub fn image(id: u32) -> gtk::Image {
-    let img = gtk::Image::new();
-    if let Some(icon) = icons::client(id) {
-        img.set_from_gicon(&icon);
-    }
-    img.set_pixel_size(16);
+/// Picture of standard icon `id`, `size` pixels wide.
+fn picture(id: u32, tint: icons::Tint, size: i32) -> gtk::Image {
+    let img = gtk::Image::from_gicon(&icons::badge(id, None, tint));
+    img.set_pixel_size(size);
     img
 }
 
+/// Small picture of standard icon `id` for the icon button of an edit window.
+pub fn image(id: u32) -> gtk::Image {
+    picture(id, icons::Tint::Accent, 20)
+}
+
 pub fn show(parent: &gtk::Window, current: u32, on_pick: impl Fn(u32) + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("IconPickerForm.#title", "Select Icon")).default_width(380).default_height(300).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).title(strings::plain("IconPickerForm.#title", "Select Icon")).default_width(470).default_height(330).build();
     let flow = gtk::FlowBox::builder().max_children_per_line(10).min_children_per_line(10).selection_mode(gtk::SelectionMode::Single).homogeneous(true).activate_on_single_click(false).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     for id in 0..ICON_COUNT {
-        let img = image(id);
-        img.set_margin_top(4);
-        img.set_margin_bottom(4);
+        let img = picture(id, icons::Tint::Gray, 32);
+        img.set_margin_top(3);
+        img.set_margin_bottom(3);
         flow.append(&img);
     }
     if let Some(c) = flow.child_at_index(current as i32) {

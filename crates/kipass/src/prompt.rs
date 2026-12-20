@@ -11,7 +11,9 @@ pub struct KeyInput {
 }
 
 /// Shows the window and calls `done` once: with the key, or `None` when cancelled.
-pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: impl FnOnce(Option<KeyInput>) + 'static) {
+/// `choices` (path, label) are the databases to unlock; choosing another one, or "Open another file...", closes
+/// the window and calls `pick` with the path, or `None` for a file to be chosen.
+pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, choices: &[(PathBuf, String)], pick: impl Fn(Option<PathBuf>) + 'static, done: impl FnOnce(Option<KeyInput>) + 'static) {
     let win = gtk::Window::builder().transient_for(parent).modal(true).resizable(false).title(strings::plain("KPRes.OpenDatabase", "Open Database")).build();
     let done: Rc<RefCell<Option<Box<dyn FnOnce(Option<KeyInput>)>>>> = Rc::new(RefCell::new(Some(Box::new(done))));
     let finish = {
@@ -31,11 +33,8 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
     let banner = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     banner.add_css_class("view");
     banner.set_margin_start(0);
-    let icon = gtk::Image::new();
-    if let Some(t) = icons::toolbar("B16x16_KGPG_Key3") {
-        icon.set_paintable(Some(&t));
-    }
-    icon.set_pixel_size(32);
+    let icon = gtk::Image::from_gicon(&icons::badge(0, None, icons::Tint::Accent));
+    icon.set_pixel_size(40);
     icon.set_margin_start(12);
     banner.append(&icon);
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -43,11 +42,25 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
     texts.set_margin_bottom(10);
     let title = gtk::Label::builder().xalign(0.0).use_markup(true).build();
     title.set_markup(&format!("<b>{}</b>", glib::markup_escape_text(&strings::plain("KPRes.EnterCompositeKey", "Enter Master Key"))));
-    let name = db_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let sub = gtk::Label::builder().xalign(0.0).label(name).ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(60).build();
-    sub.set_tooltip_text(Some(&db_path.display().to_string()));
     texts.append(&title);
-    texts.append(&sub);
+    let mut labels: Vec<&str> = choices.iter().map(|c| c.1.as_str()).collect();
+    labels.push(tr("Open another file..."));
+    let list = gtk::DropDown::from_strings(&labels);
+    list.set_tooltip_text(Some(&db_path.display().to_string()));
+    // The caller puts `db_path` into `choices`.
+    list.set_selected(choices.iter().position(|c| c.0 == db_path).unwrap_or(0) as u32);
+    {
+        let (paths, finish): (Vec<PathBuf>, _) = (choices.iter().map(|c| c.0.clone()).collect(), finish.clone());
+        let current = db_path.to_path_buf();
+        list.connect_selected_notify(move |l| {
+            let chosen = paths.get(l.selected() as usize).cloned();
+            if chosen.as_ref() != Some(&current) {
+                finish(None);
+                pick(chosen);
+            }
+        });
+    }
+    texts.append(&list);
     banner.append(&texts);
     root.append(&banner);
     root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -155,6 +168,10 @@ pub fn show(parent: &gtk::Window, db_path: &Path, error: Option<&str>, done: imp
         if let Some(path) = crate::devtest::env("KIPASS_DEV_PROMPT_SHOT") {
             let w = win.clone();
             glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || crate::devtest::shoot(&w, &path));
+        }
+        if let Some(n) = crate::devtest::env("KIPASS_DEV_PICK").and_then(|n| n.parse().ok()) {
+            let list = list.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || list.set_selected(n));
         }
         if let Some(p) = crate::devtest::env("KIPASS_DEV_PASSWORD") {
             let ok = ok.clone();

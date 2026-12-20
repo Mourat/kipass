@@ -189,3 +189,7 @@ agents.kdbx	агенты.kdbx	agents.kdbx
 Agents' database created	База для агентов создана	Base des agents créée
 Code:\n{code}\n\nGive it to the agents' program once:\nkipass-agent setup {file}\n\nThe code is not stored anywhere else: it is also the password of this database.	Код:\n{code}\n\nОдин раз передайте его программе для агентов:\nkipass-agent setup {file}\n\nКод нигде больше не хранится: это же пароль этой базы.	Code :\n{code}\n\nDonnez-le une fois au programme des agents :\nkipass-agent setup {file}\n\nLe code n'est conservé nulle part ailleurs : c'est aussi le mot de passe de cette base.
 Close	Закрыть	Fermer
+for agents	для агентов	pour les agents
+Open another database...	Открыть другую базу...	Ouvrir une autre base...
+Open another file...	Открыть другой файл...	Ouvrir un autre fichier...
+Icons: Material Symbols by Google (Apache License 2.0).	Значки: Material Symbols от Google (лицензия Apache 2.0).	Icônes : Material Symbols de Google (licence Apache 2.0).

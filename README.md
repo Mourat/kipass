@@ -5,7 +5,7 @@
 ![KiPass main window](docs/screenshots/main.png)
 
 KiPass is a copy of the Windows password manager [KeePass 2](https://keepass.info) for Linux.
-It has the same windows, menus, icons and keyboard shortcuts as KeePass 2, and it opens and saves
+It has the same windows, menus and keyboard shortcuts as KeePass 2, with modern round icons, and it opens and saves
 the same `.kdbx` files (KDBX 3.1 and 4.x). You can use one database with KeePass on Windows and
 with KiPass on Linux.
 
@@ -108,7 +108,7 @@ An SSH entry has a private key in a field named `SSH Key` or as an attached file
 
 ## Crates
 
-- `crates/kipass` - the GTK4 application. Menu structure, icons and texts come from KeePass 2 and its official Russian and French translations.
+- `crates/kipass` - the GTK4 application. Menu structure and texts come from KeePass 2 and its official Russian and French translations. The icons are Material Symbols by Google (Apache License 2.0); the icon numbers in the database stay the same, so KeePass still shows its own icons.
 - `windows/` - KiPass for Windows 10 and 11: a native WinUI 3 app (C#) on the shared core. See [windows/README.md](windows/README.md).
 - `macos/` - KiPass for macOS 13 and newer: a native SwiftUI app on the shared core, sharing `apple/KiPassKit` (Swift package) with the coming iOS app. See [macos/README.md](macos/README.md).
 - `crates/kipass-agent` - read-only command line client and MCP server for AI agents.

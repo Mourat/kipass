@@ -30,6 +30,11 @@ use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc};
 const APP_NAME: &str = "KiPass";
 
 fn main() -> glib::ExitCode {
+    #[cfg(debug_assertions)]
+    if let (Some(p), Some(kind)) = (devtest::env("KIPASS_DEV_DEMO"), devtest::env("KIPASS_DEV_DEMO_KIND")) {
+        devtest::demo(&p, &kind);
+        return glib::ExitCode::SUCCESS;
+    }
     let app = gtk::Application::builder().application_id("org.kipass.KiPass").flags(gio::ApplicationFlags::HANDLES_OPEN).build();
     let ui: Rc<RefCell<Option<Rc<Ui>>>> = Rc::default();
     // Global auto-type: a GNOME keyboard shortcut runs `kipass --auto-type`. That process reads the
@@ -93,6 +98,35 @@ fn main() -> glib::ExitCode {
                 // Test hooks: run a window action or a quick search, then screenshot the active window.
                 let (ui, app) = (ui.clone(), app.clone());
                 glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+                    if let Some(p2) = devtest::env("KIPASS_DEV_OPEN2") {
+                        // A second TEST database next to the first; the password hook unlocks it.
+                        ui.open_file(p2.into());
+                    }
+                    if let Some(p1) = devtest::env("KIPASS_DEV_BACK") {
+                        let ui = ui.clone();
+                        glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || ui.open_file(p1.into()));
+                    }
+                    if devtest::env("KIPASS_DEV_LOCK").is_some() {
+                        let ui = ui.clone();
+                        glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || ui.toggle_lock(true));
+                    }
+                    if let Some(shot) = devtest::env("KIPASS_DEV_SWITCHER") {
+                        let (ui, app) = (ui.clone(), app.clone());
+                        glib::timeout_add_local_once(std::time::Duration::from_secs(5), move || {
+                            ui.switcher.popup();
+                            if let Some(pop) = ui.switcher.popover() {
+                                glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+                                    devtest::shoot(&pop, &shot);
+                                    app.quit();
+                                });
+                            }
+                        });
+                    }
+                    if let Some(g) = devtest::env("KIPASS_DEV_GROUP").and_then(|g| g.parse().ok()) {
+                        if let Some(it) = find_group_iter(&ui.group_store, None, g) {
+                            ui.group_view.selection().select_iter(&it);
+                        }
+                    }
                     if let Some(t) = devtest::env("KIPASS_DEV_QUICK") {
                         ui.quick.set_text(&t);
                     }
@@ -132,6 +166,9 @@ fn main() -> glib::ExitCode {
                     if devtest::env("KIPASS_DEV_MOVE").is_some() {
                         let (uuid, last) = { let o = ui.open.borrow(); let o = o.as_ref().unwrap(); (o.groups[0].entries[0].uuid.clone(), o.groups.len() as u32 - 1) };
                         ui.move_to(false, uuid, last);
+                    }
+                    if devtest::env("KIPASS_DEV_ICONPICK").is_some() {
+                        iconpick::show(ui.win.upcast_ref(), 3, |_| {});
                     }
                     if devtest::env("KIPASS_DEV_OTPFORM").is_some() {
                         otpform::show(ui.win.upcast_ref(), kdbx::otp::Totp::from_uri("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), |_| {});
@@ -189,6 +226,15 @@ struct OpenDb {
     disk: Option<(std::time::SystemTime, u64)>,
 }
 
+/// A database that is open but not on screen, with what was selected in it.
+struct Parked {
+    db: OpenDb,
+    group: Option<String>,
+    entry: Option<String>,
+    /// Text of the quick search box.
+    query: String,
+}
+
 struct Ui {
     win: gtk::ApplicationWindow,
     group_store: gtk::TreeStore,
@@ -201,7 +247,13 @@ struct Ui {
     status: gtk::Label,
     selected: gtk::Label,
     quick: gtk::SearchEntry,
+    /// The database on screen. Search, auto-type and every command work on this one only.
     open: RefCell<Option<OpenDb>>,
+    /// The other open databases; a switch swaps one of them with `open`.
+    parked: RefCell<Vec<Parked>>,
+    /// Menu button that shows the open databases.
+    switcher: gtk::MenuButton,
+    me: RefCell<std::rc::Weak<Ui>>,
     /// Path of the database while the workspace is locked.
     locked: RefCell<Option<PathBuf>>,
     /// (group, entry) pairs of the current search; `None` while a group is shown.
@@ -244,6 +296,12 @@ impl Ui {
     fn new(app: &gtk::Application) -> Rc<Ui> {
         let win = gtk::ApplicationWindow::builder().application(app).title(APP_NAME).default_width(860).default_height(560).build();
         let vbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        // The round icons need more room than the old 16 px pictures.
+        let css = gtk::CssProvider::new();
+        css.load_from_data("treeview image, treeview .icon, treeview .cell { -gtk-icon-size: 20px; }");
+        if let Some(d) = gtk::gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(&d, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
 
         let menu = build_menu(MENU);
         let menubar = gtk::PopoverMenuBar::from_model(Some(&menu));
@@ -364,6 +422,9 @@ impl Ui {
             selected,
             quick: gtk::SearchEntry::builder().placeholder_text(strings::plain("KPRes.Search", "Search...")).sensitive(false).width_chars(22).build(),
             open: RefCell::new(None),
+            parked: RefCell::default(),
+            switcher: gtk::MenuButton::builder().visible(false).build(),
+            me: RefCell::default(),
             locked: RefCell::new(None),
             results: RefCell::new(None),
             last_query: RefCell::new(kdbx::search::Query::default()),
@@ -381,6 +442,7 @@ impl Ui {
             typer: RefCell::default(),
             pending_autotype: RefCell::default(),
         });
+        *ui.me.borrow_mut() = Rc::downgrade(&ui);
         ui.build_toolbar();
         ui.add_actions(app);
         ui.connect_selection();
@@ -405,35 +467,30 @@ impl Ui {
     }
 
     fn build_toolbar(self: &Rc<Self>) {
-        // (menu item the button triggers, KeePass icon) in KeePass order; None = separator
+        // (menu item the button triggers, theme icon) in KeePass order; None = separator
         let buttons: [Option<(&str, &str)>; 15] = [
-            Some(("m_menuFileNew", "B16x16_FileNew")),
-            Some(("m_menuFileOpenLocal", "B16x16_Folder_Yellow_Open")),
-            Some(("m_menuFileSave", "B16x16_FileSave")),
+            Some(("m_menuFileNew", "document-new-symbolic")),
+            Some(("m_menuFileOpenLocal", "document-open-symbolic")),
+            Some(("m_menuFileSave", "document-save-symbolic")),
             None,
-            Some(("m_menuEntryAdd", "B16x16_KGPG_Import")),
+            Some(("m_menuEntryAdd", "list-add-symbolic")),
             None,
-            Some(("m_menuEntryCopyUserName", "B16x16_Personal")),
-            Some(("m_menuEntryCopyPassword", "B16x16_KGPG_Info")),
-            Some(("m_menuEntryOpenUrl", "B16x16_FTP")),
-            Some(("m_menuEntryCopyUrl", "B16x16_EditCopyUrl")),
-            Some(("m_menuEntryPerformAutoType", "B16x16_KTouch")),
+            Some(("m_menuEntryCopyUserName", "avatar-default-symbolic")),
+            Some(("m_menuEntryCopyPassword", "dialog-password-symbolic")),
+            Some(("m_menuEntryOpenUrl", "web-browser-symbolic")),
+            Some(("m_menuEntryCopyUrl", "edit-copy-symbolic")),
+            Some(("m_menuEntryPerformAutoType", "input-keyboard-symbolic")),
             None,
-            Some(("m_menuFindInDatabase", "B16x16_XMag")),
+            Some(("m_menuFindInDatabase", "edit-find-symbolic")),
             None,
-            Some(("m_menuFileLock", "B16x16_LockWorkspace")),
+            Some(("m_menuFileLock", "changes-prevent-symbolic")),
         ];
         for b in buttons {
             match b {
                 None => self.toolbar.append(&gtk::Separator::new(gtk::Orientation::Vertical)),
                 Some((cmd, icon)) => {
-                    let btn = gtk::Button::new();
+                    let btn = gtk::Button::from_icon_name(icon);
                     btn.add_css_class("flat");
-                    if let Some(t) = icons::toolbar(icon) {
-                        let img = gtk::Image::from_paintable(Some(&t));
-                        img.set_pixel_size(16);
-                        btn.set_child(Some(&img));
-                    }
                     btn.set_action_name(Some(&format!("win.{cmd}")));
                     btn.set_tooltip_text(Some(&menu_text(cmd, false).trim_end_matches('.').to_string()));
                     btn.set_focusable(false);
@@ -441,18 +498,17 @@ impl Ui {
                 }
             }
         }
-        // Quick search box on the right (search comes in stage 3).
+        // The open databases and the quick search box on the right.
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         self.toolbar.append(&spacer);
+        self.switcher.add_css_class("flat");
+        self.switcher.set_focusable(false);
+        self.switcher.set_margin_end(6);
+        self.toolbar.append(&self.switcher);
         self.toolbar.append(&self.quick);
-        let close = gtk::Button::new();
+        let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("flat");
-        if let Some(t) = icons::toolbar("B16x16_File_Close") {
-            let img = gtk::Image::from_paintable(Some(&t));
-            img.set_pixel_size(16);
-            close.set_child(Some(&img));
-        }
         close.set_action_name(Some("win.m_menuFileClose"));
         close.set_focusable(false);
         self.toolbar.append(&close);
@@ -471,18 +527,12 @@ impl Ui {
             action
         };
         add("m_menuFileOpenLocal", Box::new(|ui| ui.choose_file()));
-        add("m_menuFileNew", Box::new(|ui| {
-            let u = ui.clone();
-            ui.confirm_discard(move || u.new_database());
-        }));
-        add("m_menuFileNewAgents", Box::new(|ui| {
-            let u = ui.clone();
-            ui.confirm_discard(move || u.new_agents_database());
-        }));
+        add("m_menuFileNew", Box::new(|ui| ui.new_database()));
+        add("m_menuFileNewAgents", Box::new(|ui| ui.new_agents_database()));
         add("m_menuFileChangeMasterKey", Box::new(|ui| ui.change_master_key())).set_enabled(false);
         add("m_menuFileClose", Box::new(|ui| {
             let u = ui.clone();
-            ui.confirm_discard(move || u.close_db());
+            ui.confirm_discard(move || u.close_current());
         }))
         .set_enabled(false);
         add("m_menuFileSave", Box::new(|ui| ui.save(None))).set_enabled(false);
@@ -616,12 +666,12 @@ impl Ui {
         let ui = Rc::downgrade(self);
         self.win.connect_close_request(move |_| {
             let Some(ui) = ui.upgrade() else { return glib::Propagation::Proceed };
-            if ui.force_close.get() || !ui.dirty() {
+            if ui.force_close.get() || !ui.any_dirty() {
                 ui.clear_clipboard();
                 return glib::Propagation::Proceed;
             }
             let u = ui.clone();
-            ui.confirm_discard(move || {
+            ui.drop_all(move || {
                 u.force_close.set(true);
                 u.win.close();
             });
@@ -672,6 +722,7 @@ impl Ui {
             set(name, open);
         }
         self.quick.set_sensitive(open);
+        self.update_switcher();
     }
 
     fn choose_file(self: &Rc<Self>) {
@@ -693,17 +744,44 @@ impl Ui {
         });
     }
 
-    /// Ask for the master key, decrypt in a worker thread, then show the database.
+    /// Show a database that is already open, or ask for the master key of the file, decrypt it in a
+    /// worker thread and show it next to the open ones.
     fn open_file(self: &Rc<Self>, path: PathBuf) {
-        let ui = self.clone();
-        self.confirm_discard(move || ui.ask_key(path, None));
+        if !self.switch_to(&path) {
+            self.ask_key(path, None);
+        }
+    }
+
+    /// Label of a database in the lists: the file name, with "for agents" for an agents' database.
+    fn db_label(&self, path: &std::path::Path) -> String {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if self.settings.borrow().is_agents(path) {
+            format!("{name} ({})", tr("for agents"))
+        } else {
+            name
+        }
+    }
+
+    /// The databases the unlock window offers: the remembered files that still exist, and `path`.
+    fn choices(&self, path: &std::path::Path) -> Vec<(PathBuf, String)> {
+        let mut paths: Vec<PathBuf> = self.settings.borrow().databases.iter().filter(|p| p.exists() || p.as_path() == path).cloned().collect();
+        if !paths.iter().any(|p| p == path) {
+            paths.insert(0, path.to_path_buf());
+        }
+        paths.into_iter().map(|p| { let l = self.db_label(&p); (p, l) }).collect()
     }
 
     fn ask_key(self: &Rc<Self>, path: PathBuf, error: Option<String>) {
         self.ask_on_return.set(false);
         let ui = self.clone();
         let p = path.clone();
-        prompt::show(self.win.upcast_ref(), &path, error.as_deref(), move |input| {
+        let choices = self.choices(&path);
+        let u = self.clone();
+        let pick = move |p: Option<PathBuf>| match p {
+            Some(p) => u.open_file(p),
+            None => u.choose_file(),
+        };
+        prompt::show(self.win.upcast_ref(), &path, error.as_deref(), &choices, pick, move |input| {
             let Some(input) = input else { return };
             ui.status.set_text(&strings::plain("KPRes.OpeningDatabase2", "Opening database..."));
             let ui2 = ui.clone();
@@ -756,6 +834,7 @@ impl Ui {
         });
         match made {
             Ok((db, key, code)) => {
+                self.settings.borrow_mut().remember(&path, true);
                 self.show_db(path.clone(), db, key);
                 let detail = tr("Code:\n{code}\n\nGive it to the agents' program once:\nkipass-agent setup {file}\n\nThe code is not stored anywhere else: it is also the password of this database.").replace("{code}", &code).replace("{file}", &path.display().to_string());
                 let ui = self.clone();
@@ -812,18 +891,22 @@ impl Ui {
     }
 
     fn show_db(self: &Rc<Self>, path: PathBuf, db: Database, key: CompositeKey) {
-        self.close_db();
-        *self.locked.borrow_mut() = None;
         if db.root_group().is_none() {
             return self.error(tr("The database has no root group."));
         }
+        *self.locked.borrow_mut() = None;
+        // The database on screen steps aside; a copy of the same file is replaced.
+        if let Some(cur) = self.take_current() {
+            if cur.db.path != path {
+                self.parked.borrow_mut().push(cur);
+            }
+        }
+        self.parked.borrow_mut().retain(|p| p.db.path != path);
         let disk = disk_state(&path);
         {
             let mut st = self.settings.borrow_mut();
-            if st.last_file.as_ref() != Some(&path) {
-                st.last_file = Some(path.clone());
-                st.save();
-            }
+            st.remember(&path, false);
+            st.save();
         }
         self.last_input.set(glib::monotonic_time() / 1_000_000);
         *self.open.borrow_mut() = Some(OpenDb { path, db, key, groups: Vec::new(), dirty: false, disk });
@@ -876,6 +959,11 @@ impl Ui {
 
     fn dirty(&self) -> bool {
         self.open.borrow().as_ref().is_some_and(|o| o.dirty)
+    }
+
+    /// Unsaved changes in any open database.
+    fn any_dirty(&self) -> bool {
+        self.dirty() || self.parked.borrow().iter().any(|p| p.db.dirty)
     }
 
     /// Record an edit made through `change`, then redraw.
@@ -1165,17 +1253,155 @@ impl Ui {
         });
     }
 
-    fn close_db(&self) {
+    /// Empty the lists and the details.
+    fn clear_view(&self) {
         self.group_view.selection().unselect_all();
         self.group_store.clear();
         self.entry_store.clear();
         self.details.set_text("");
-        *self.open.borrow_mut() = None;
         *self.results.borrow_mut() = None;
         self.quick.set_text("");
-        self.clear_clipboard();
         self.selected.set_text(tr("0 entries"));
+    }
+
+    /// Drop the database on screen.
+    fn close_db(&self) {
+        *self.open.borrow_mut() = None;
+        self.clear_view();
+        self.clear_clipboard();
         self.update_title();
+    }
+
+    /// Close the database on screen and show another open one, if there is one.
+    fn close_current(self: &Rc<Self>) {
+        self.close_db();
+        let next = self.parked.borrow_mut().pop();
+        if let Some(p) = next {
+            self.install(p);
+        }
+    }
+
+    /// Take the database off the screen, keeping what was selected.
+    fn take_current(&self) -> Option<Parked> {
+        let (group, entry, query) = (self.selected_group_uuid(), self.selected_entry_uuid(), self.quick.text().to_string());
+        let db = self.open.borrow_mut().take()?;
+        self.clear_view();
+        Some(Parked { db, group, entry, query })
+    }
+
+    /// Put a parked database on screen as it was left.
+    fn install(&self, p: Parked) {
+        *self.open.borrow_mut() = Some(p.db);
+        self.refresh(p.group, p.entry);
+        if !p.query.is_empty() {
+            self.quick.set_text(&p.query);
+        }
+        self.update_title();
+    }
+
+    /// Show the open database `path`; false if it is not open. Changes are kept in each database, so nothing is saved here.
+    fn switch_to(self: &Rc<Self>, path: &std::path::Path) -> bool {
+        if self.open.borrow().as_ref().is_some_and(|o| o.path == path) {
+            return true;
+        }
+        let Some(pos) = self.parked.borrow().iter().position(|p| p.db.path == path) else { return false };
+        let target = self.parked.borrow_mut().remove(pos);
+        if let Some(cur) = self.take_current() {
+            self.parked.borrow_mut().push(cur);
+        }
+        self.install(target);
+        true
+    }
+
+    /// Close every open database, asking about unsaved changes of each one; then run `then`.
+    fn drop_all(self: &Rc<Self>, then: impl FnOnce() + 'static) {
+        let ui = self.clone();
+        self.confirm_discard(move || {
+            ui.close_db();
+            let next = ui.parked.borrow_mut().pop();
+            match next {
+                Some(p) => {
+                    ui.install(p);
+                    ui.drop_all(then);
+                }
+                None => then(),
+            }
+        });
+    }
+
+    /// The button in the tool bar that lists the open databases and offers another one.
+    fn update_switcher(&self) {
+        let Some(ui) = self.me.borrow().upgrade() else { return };
+        let mut dbs: Vec<(PathBuf, bool, bool)> = self.parked.borrow().iter().map(|p| (p.db.path.clone(), p.db.dirty, false)).collect();
+        if let Some(o) = self.open.borrow().as_ref() {
+            dbs.push((o.path.clone(), o.dirty, true));
+        }
+        self.switcher.set_visible(!dbs.is_empty());
+        dbs.sort_by(|a, b| a.0.file_name().cmp(&b.0.file_name()).then(a.0.cmp(&b.0)));
+        let chip = |path: &std::path::Path, dirty: bool| {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            row.append(&gtk::Label::new(Some(&format!("{}{name}", if dirty { "* " } else { "" }))));
+            if self.settings.borrow().is_agents(path) {
+                let tag = gtk::Label::new(Some(tr("for agents")));
+                tag.add_css_class("dim-label");
+                tag.add_css_class("caption");
+                row.append(&tag);
+            }
+            row
+        };
+        if let Some((path, dirty, _)) = dbs.iter().find(|d| d.2) {
+            let row = chip(path, *dirty);
+            row.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
+            self.switcher.set_child(Some(&row));
+        }
+        let pop = gtk::Popover::new();
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        for (path, dirty, current) in dbs {
+            let b = gtk::Button::new();
+            b.add_css_class("flat");
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let mark = gtk::Image::from_icon_name("object-select-symbolic");
+            mark.set_opacity(if current { 1.0 } else { 0.0 });
+            row.append(&mark);
+            row.append(&chip(&path, dirty));
+            b.set_child(Some(&row));
+            let (ui, pop) = (Rc::downgrade(&ui), pop.clone());
+            b.connect_clicked(move |_| {
+                pop.popdown();
+                let (ui, path) = (ui.clone(), path.clone());
+                // After the popup is gone: switching rebuilds it.
+                glib::idle_add_local_once(move || {
+                    if let Some(ui) = ui.upgrade() {
+                        ui.switch_to(&path);
+                    }
+                });
+            });
+            list.append(&b);
+        }
+        list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let other = gtk::Button::with_label(tr("Open another database..."));
+        other.add_css_class("flat");
+        {
+            let (ui, pop) = (Rc::downgrade(&ui), pop.clone());
+            other.connect_clicked(move |_| {
+                pop.popdown();
+                let ui = ui.clone();
+                glib::idle_add_local_once(move || {
+                    let Some(ui) = ui.upgrade() else { return };
+                    // The unlock window offers the remembered databases; a file is chosen when all of them are open.
+                    let open: Vec<PathBuf> = ui.parked.borrow().iter().map(|p| p.db.path.clone()).chain(ui.open.borrow().as_ref().map(|o| o.path.clone())).collect();
+                    let next = ui.settings.borrow().databases.iter().find(|p| p.exists() && !open.contains(p)).cloned();
+                    match next {
+                        Some(p) => ui.ask_key(p, None),
+                        None => ui.choose_file(),
+                    }
+                });
+            });
+        }
+        list.append(&other);
+        pop.set_child(Some(&list));
+        self.switcher.set_popover(Some(&pop));
     }
 
     fn selected_group(&self) -> Option<usize> {
@@ -1518,10 +1744,9 @@ impl Ui {
         // Bound first: an `if let` would hold the borrow while close_db() needs it mutably.
         let open_path = self.open.borrow().as_ref().map(|o| o.path.clone());
         if let Some(path) = open_path {
-            // Unsaved changes are saved or given up first; then the decrypted data is dropped.
+            // Every open database is locked: unsaved changes are saved or given up first, then the decrypted data is dropped.
             let ui = self.clone();
-            self.confirm_discard(move || {
-                ui.close_db();
+            self.drop_all(move || {
                 *ui.locked.borrow_mut() = Some(path.clone());
                 ui.status.set_text(&strings::plain("KPRes.Locked", "Locked"));
                 ui.update_title();
@@ -1603,7 +1828,7 @@ impl Ui {
             if gtk::Window::list_toplevels().iter().filter_map(|w| w.downcast_ref::<gtk::Window>()).any(|w| w != main && w.is_visible()) {
                 return glib::ControlFlow::Continue;
             }
-            if ui.dirty() {
+            if ui.any_dirty() {
                 // Locking would need a "save?" question nobody is there to answer; never drop or overwrite data silently.
                 ui.status.set_text(tr("Auto-lock postponed: there are unsaved changes."));
                 return glib::ControlFlow::Continue;
@@ -1737,7 +1962,7 @@ impl Ui {
             .version(env!("CARGO_PKG_VERSION"))
             .comments(tr("A KeePass 2 style password manager for Linux. Opens .kdbx databases (KDBX 3.1 and 4.x)."))
             .license_type(gtk::License::Gpl20)
-            .copyright(tr("The interface and file format are based on KeePass 2 by Dominik Reichl."))
+            .copyright(format!("{}\n{}", tr("The interface and file format are based on KeePass 2 by Dominik Reichl."), tr("Icons: Material Symbols by Google (Apache License 2.0).")))
             .build();
         d.present();
     }
@@ -1802,12 +2027,24 @@ fn lowercase_key(accel: &str) -> String {
     }
 }
 
+/// The picture of an entry or group: a symbol of the KiPass set or the user's own picture of a custom icon,
+/// else the standard icon number as a symbol. The colour comes from `name`, as in the Android app.
+fn item_icon(db: &Database, custom: Option<&str>, id: u32, name: &str) -> gio::Icon {
+    let own = custom.and_then(|u| db.custom_icon_name(u));
+    if own.is_none() {
+        if let Some(i) = custom.and_then(|u| db.custom_icon_png(u)).and_then(icons::from_png) {
+            return i;
+        }
+    }
+    icons::badge(id, own.as_deref().and_then(icons::own_name), icons::Tint::Name(name))
+}
+
 fn entry_icon(db: &Database, e: &Entry) -> gio::Icon {
-    e.custom_icon.as_deref().and_then(|u| db.custom_icon_png(u)).and_then(icons::from_png).or_else(|| icons::client(e.icon_id)).or_else(|| icons::client(0)).expect("built-in icon")
+    item_icon(db, e.custom_icon.as_deref(), e.icon_id, e.field("Title"))
 }
 
 fn group_icon(db: &Database, g: &Group) -> gio::Icon {
-    g.custom_icon.as_deref().and_then(|u| db.custom_icon_png(u)).and_then(icons::from_png).or_else(|| icons::client(g.icon_id)).or_else(|| icons::client(48)).expect("built-in icon")
+    item_icon(db, g.custom_icon.as_deref(), g.icon_id, &g.name)
 }
 
 fn add_group(store: &gtk::TreeStore, parent: Option<&gtk::TreeIter>, g: &Group, db: &Database, flat: &mut Vec<Group>) {

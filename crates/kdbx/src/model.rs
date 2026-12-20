@@ -152,6 +152,13 @@ impl Database {
         b64_decode(icon.child_text("Data"))
     }
 
+    /// Name of a custom icon, by its base64 UUID (the KiPass set is stored as `kipass:<symbol>`).
+    pub fn custom_icon_name(&self, uuid: &str) -> Option<String> {
+        let icons = self.xml.child("Meta")?.child("CustomIcons")?;
+        let icon = icons.children_named("Icon").find(|i| i.child_text("UUID") == uuid)?;
+        Some(icon.child_text("Name").to_string()).filter(|n| !n.is_empty())
+    }
+
     /// UUID of the recycle bin group, if the database has one.
     pub fn recycle_bin(&self) -> Option<&str> {
         let m = self.xml.child("Meta")?;

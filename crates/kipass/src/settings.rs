@@ -13,6 +13,10 @@ pub struct Settings {
     /// Open the last database again when KiPass starts.
     pub open_last: bool,
     pub last_file: Option<PathBuf>,
+    /// Databases that were opened, newest first.
+    pub databases: Vec<PathBuf>,
+    /// Those of them made with "Create agents' database": they get a label. Kept here, not in the file.
+    pub agents: Vec<PathBuf>,
     /// The desktop's token for the keyboard permission given to auto-type (not a password).
     pub autotype_token: Option<String>,
     /// Look for a newer release on GitHub when KiPass starts.
@@ -21,7 +25,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, autotype_token: None, check_updates: true }
+        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, databases: vec![], agents: vec![], autotype_token: None, check_updates: true }
     }
 }
 
@@ -39,14 +43,38 @@ impl Settings {
             return d;
         }
         let int = |k: &str, def: u32| kf.integer(GROUP, k).ok().and_then(|v| u32::try_from(v).ok()).unwrap_or(def);
+        let paths = |k: &str| kf.string(GROUP, k).map(|l| l.lines().filter(|s| !s.is_empty()).map(PathBuf::from).collect::<Vec<_>>()).unwrap_or_default();
+        let last_file = kf.string(GROUP, "LastFile").ok().filter(|s| !s.is_empty()).map(|s| PathBuf::from(s.as_str()));
+        let mut databases = paths("Databases");
+        // Settings of an older version know only the last file.
+        if let Some(l) = last_file.as_ref().filter(|l| !databases.contains(l)) {
+            databases.push(l.clone());
+        }
         Settings {
+            databases,
+            agents: paths("AgentsDatabases"),
             clip_secs: int("ClipboardClearSeconds", d.clip_secs).max(1),
             lock_secs: int("LockAfterSeconds", d.lock_secs),
             open_last: kf.boolean(GROUP, "OpenLastFile").unwrap_or(d.open_last),
-            last_file: kf.string(GROUP, "LastFile").ok().filter(|s| !s.is_empty()).map(|s| PathBuf::from(s.as_str())),
+            last_file,
             autotype_token: kf.string(GROUP, "AutoTypeToken").ok().filter(|s| !s.is_empty()).map(String::from),
             check_updates: kf.boolean(GROUP, "CheckForUpdates").unwrap_or(d.check_updates),
         }
+    }
+
+    /// Remember a database that was opened, at the front of the list. `agents` marks it with the label; a known one keeps its label.
+    pub fn remember(&mut self, path: &std::path::Path, agents: bool) {
+        self.databases.retain(|p| p != path);
+        self.databases.insert(0, path.to_path_buf());
+        self.databases.truncate(20);
+        if agents && !self.agents.iter().any(|p| p == path) {
+            self.agents.push(path.to_path_buf());
+        }
+        self.last_file = Some(path.to_path_buf());
+    }
+
+    pub fn is_agents(&self, path: &std::path::Path) -> bool {
+        self.agents.iter().any(|p| p == path)
     }
 
     pub fn save(&self) {
@@ -55,6 +83,10 @@ impl Settings {
         kf.set_integer(GROUP, "LockAfterSeconds", self.lock_secs as i32);
         kf.set_boolean(GROUP, "OpenLastFile", self.open_last);
         kf.set_string(GROUP, "LastFile", &self.last_file.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+        // One path per line: GLib's key file has no setter for string lists.
+        let list = |l: &[PathBuf]| l.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
+        kf.set_string(GROUP, "Databases", &list(&self.databases));
+        kf.set_string(GROUP, "AgentsDatabases", &list(&self.agents));
         kf.set_string(GROUP, "AutoTypeToken", self.autotype_token.as_deref().unwrap_or(""));
         kf.set_boolean(GROUP, "CheckForUpdates", self.check_updates);
         let f = file();
@@ -109,6 +141,8 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
         let (win, cur) = (win.clone(), cur.clone());
         ok.connect_clicked(move |_| {
             on_ok(Settings {
+                databases: cur.databases.clone(),
+                agents: cur.agents.clone(),
                 clip_secs: clip.value() as u32,
                 lock_secs: if lock_on.is_active() { lock.value() as u32 } else { 0 },
                 open_last: open_last.is_active(),
@@ -120,4 +154,21 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
         });
     }
     win.present();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remembered_databases_come_first_and_keep_their_label() {
+        let mut s = Settings::default();
+        let (a, b) = (PathBuf::from("/x/a.kdbx"), PathBuf::from("/x/b.kdbx"));
+        s.remember(&a, true);
+        s.remember(&b, false);
+        s.remember(&a, false);
+        assert_eq!(s.databases, vec![a.clone(), b.clone()]);
+        assert!(s.is_agents(&a) && !s.is_agents(&b));
+        assert_eq!(s.last_file, Some(a));
+    }
 }
