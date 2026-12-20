@@ -8,7 +8,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if model.unlocked { MainView() } else { UnlockView() }
+            if model.unlocked && !model.adding { MainView() } else { UnlockView() }
             Toast()
         }
         .frame(minWidth: 900, minHeight: 600)
@@ -31,6 +31,11 @@ struct RootView: View {
                     // The sheet is still closing: the next one waits for it.
                     Task { try? await Task.sleep(nanoseconds: 600_000_000); await Quick.offer(model: model, session: session, withPassword: true) }
                 }
+            case .newAgents:
+                NewAgentsSheet { file, code in
+                    Task { try? await Task.sleep(nanoseconds: 600_000_000); session.sheet = .agentsCreated(file: file, code: code) }
+                }
+            case .agentsCreated(let file, let code): AgentsCreatedSheet(file: file, code: code)
             case .pin(let settings): PinSheet(settings: settings)
             case .changePassword: ChangePasswordSheet { _ in
                     // The PIN and Touch ID held the old key: set them up again with the new one.
@@ -45,6 +50,7 @@ struct RootView: View {
             if let m = c.message { Text(m) }
         }
         .onChange(of: model.lockCount) { _ in session.reset() }
+        .onChange(of: model.dbRef?.path) { session.follow($0) }
     }
 }
 
@@ -128,10 +134,10 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top) { Switcher() }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(model.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if model.saving { ProgressView().controlSize(.small) }
                 }
                 Button { session.sheet = .groupEditor(nil) } label: { Label(L.t("new_group"), systemImage: "folder.badge.plus").frame(maxWidth: .infinity) }
@@ -139,6 +145,36 @@ struct Sidebar: View {
             .padding(12)
             .background(.bar)
         }
+    }
+}
+
+/// The open databases: the current one's name, a menu to switch, and "Open another database…".
+struct Switcher: View {
+    @EnvironmentObject var model: AppModel
+
+    func label(_ path: String) -> String { model.title(path) + (model.agents(path) ? " (\(L.t("for_agents")))" : "") }
+
+    var body: some View {
+        Menu {
+            ForEach(model.order, id: \.self) { path in
+                Button { model.switchTo(path) } label: {
+                    if path == model.dbRef?.path { Label(label(path), systemImage: "checkmark") } else { Text(label(path)) }
+                }
+            }
+            Divider()
+            Button(L.t("open_another_database") + "…") { model.beginAdding() }
+        } label: {
+            HStack {
+                Text(model.dbRef.map { label($0.path) } ?? "").lineLimit(1).fontWeight(.semibold)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.6)))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
     }
 }
 

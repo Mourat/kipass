@@ -58,9 +58,20 @@ enum Shots {
             }
 
             shot("1-welcome", size: NSSize(width: 900, height: 640))
-            model.choose(demo)
+            // A second and an agents' database, so the unlock list and the switcher have something to show.
+            let second = scratch.appendingPathComponent("Travel.kdbx")
+            if let made = try? createDatabase(name: "Travel", password: Demo.password) { try? made.write(to: second) }
+            let agentsFile = scratch.appendingPathComponent("agents.kdbx")
+            let agentsCode = wait({ await model.createAgents(agentsFile) })
+            model.lock()
+            if agentsCode == nil { log.append("agents database failed") }
+            model.choose(second)
+            model.choose(FileRef(url: demo), keyFile: nil)
             shot("2-unlock", size: NSSize(width: 900, height: 640))
             if let problem = wait({ await model.open(password: Demo.password) }) { log.append("open failed: \(problem)"); continue }
+            model.choose(second)
+            if let problem = wait({ await model.open(password: Demo.password) }) { log.append("open failed: \(problem)"); continue }
+            model.switchTo(demo.path)
             let mail = model.root!.allEntries().first { $0.title == "Example Mail" }!
             shot("3-all")
             session.entryID = mail.id
@@ -90,9 +101,11 @@ enum Shots {
             sheet(model, session, IconPickerSheet(current: IconSpec(id: 0)) { _ in }, "12-icons-\(theme)")
             sheet(model, session, ChooseGroupsSheet(root: model.root!, now: [model.root!.groups[2]]) { _ in }, "13-groups-\(theme)")
             sheet(model, session, PinSheet(settings: false), "14-pin-\(theme)")
+            sheet(model, session, AgentsCreatedSheet(file: agentsFile.path, code: agentsCode ?? ""), "16-agents-\(theme)")
             // The PIN screen of the unlock page.
-            model.quick.setPin("1234", secret: model.key!)
+            model.quick.setPin("1234", keys: model.keys)
             model.lock()
+            model.choose(demo)
             shot("15-unlock-pin", size: NSSize(width: 900, height: 640))
             model.quick.forget()
         }

@@ -1,6 +1,17 @@
 import Foundation
 
-/// The open database and every change to it. A change is made again to the newest bytes of the file, so edits made
+/// A database that is open but not on screen.
+public struct Parked {
+    public var ref: FileRef
+    public var keyRef: FileRef?
+    public var db: OpenDatabase
+    public var key: Data
+    public var root: EntryGroup
+    var pictures: [String: Data]
+}
+
+/// The open databases and every change to them. One is current (`db`, `root`, ...), the others wait in `parked`;
+/// switching keeps each one's state. A change is made again to the newest bytes of the file, so edits made
 /// elsewhere (KeePass, a sync client) stay, then written through a temp file with the old file kept as `.bak`.
 @MainActor
 public final class AppModel: ObservableObject {
@@ -10,10 +21,21 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var saving = false
     /// A short message for the user; the window shows it for a moment.
     @Published public var notice: String?
+    /// The open (current) database and its key file.
     @Published public private(set) var dbRef: FileRef?
     @Published public private(set) var keyRef: FileRef?
+    /// The database the unlock screen is going to open.
+    @Published public private(set) var target: KnownDB?
+    @Published public private(set) var known: [KnownDB] = []
+    @Published public private(set) var parked: [Parked] = []
+    /// Paths of the open databases in the order they were opened.
+    @Published public private(set) var order: [String] = []
+    /// True while the unlock screen is shown to open one more database next to the open ones.
+    @Published public var adding = false
     /// Counts up on every lock, so views that hold secrets can drop them.
     @Published public private(set) var lockCount = 0
+    /// What a view keeps per database (selection, search) while another one is on screen, by path.
+    public var stash: [String: Any] = [:]
 
     public let quick: QuickUnlock
     var touched = Date()
@@ -22,13 +44,22 @@ public final class AppModel: ObservableObject {
     var gate = Gate()
 
     public init(secrets: SecretStore = KeychainStore()) {
-        dbRef = Prefs.db
-        keyRef = Prefs.keyFile
-        quick = QuickUnlock(secrets: secrets) { Prefs.db?.path ?? "" }
+        quick = QuickUnlock(secrets: secrets)
+        known = Prefs.databases
+        target = known.first { $0.path == Prefs.db?.path } ?? known.first
     }
 
     public var unlocked: Bool { db != nil }
     public var name: String { ((dbRef?.name ?? "") as NSString).deletingPathExtension }
+    public func agents(_ path: String) -> Bool { known.first { $0.path == path }?.agents ?? false }
+    public func title(_ path: String) -> String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
+
+    /// The keys of all open databases by path, for the quick unlock.
+    public var keys: [String: Data] {
+        var out = Dictionary(uniqueKeysWithValues: parked.map { ($0.ref.path, $0.key) })
+        if let dbRef, let key { out[dbRef.path] = key }
+        return out
+    }
 
     /// The user did something: the idle time starts again.
     public func touch() { touched = Date() }
@@ -43,29 +74,51 @@ public final class AppModel: ObservableObject {
         return u
     }
 
+    /// Picks the database the unlock screen opens; a remembered one keeps its key file and label.
     public func choose(_ file: FileRef, keyFile: FileRef?) {
-        if file.path != dbRef?.path { quick.forget() }
-        dbRef = file
-        keyRef = keyFile
-        Prefs.db = file
-        Prefs.keyFile = keyFile
+        let old = known.first { $0.path == file.path }
+        target = KnownDB(ref: file, agents: old?.agents ?? false, keyFile: keyFile ?? (old == nil ? nil : old?.keyFile))
     }
 
     public func choose(_ file: URL, keyFile: URL? = nil) { choose(FileRef(url: file), keyFile: keyFile.map(FileRef.init(url:))) }
 
+    public func choose(_ k: KnownDB) { target = k }
+
     public func setKeyFile(_ url: URL?) {
-        guard let dbRef else { return }
-        choose(dbRef, keyFile: url.map(FileRef.init(url:)))
+        guard var t = target else { return }
+        t.keyFile = url.map(FileRef.init(url:))
+        target = t
+    }
+
+    /// Sets or removes the "for agents" label.
+    public func setAgents(_ path: String, _ on: Bool) {
+        guard let k = known.first(where: { $0.path == path }) else { return }
+        Prefs.remember(k.ref, keyFile: k.keyFile, agents: on)
+        known = Prefs.databases
+    }
+
+    /// Forgets a database (the file stays). An open one stays open until the lock.
+    public func forget(_ path: String) {
+        Prefs.databases = Prefs.databases.filter { $0.path != path }
+        known = Prefs.databases
+        quick.remove(path)
+        if target?.path == path { target = known.first }
+    }
+
+    /// Shows the unlock screen next to the open databases, with the first remembered one that is not open.
+    public func beginAdding() {
+        adding = true
+        target = known.first { !order.contains($0.path) }
     }
 
     /// Opens the chosen file with the master password and/or the key file; returns the text key of an error or nil.
     public func open(password: String) async -> String? {
         var keyData: Data?
-        if let r = keyRef {
+        if let r = target?.keyFile {
             guard let d = try? Data(contentsOf: url(r)) else { return "error_key_file" }
             keyData = d
         }
-        let pw: String? = !password.isEmpty || keyRef == nil ? password : nil
+        let pw: String? = !password.isEmpty || target?.keyFile == nil ? password : nil
         let keyBytes = keyData
         return await opening { data in try OpenDatabase.open(data: data, password: pw, keyFile: keyBytes) }
     }
@@ -73,19 +126,51 @@ public final class AppModel: ObservableObject {
     /// Opens with the key that an earlier unlock gave (Touch ID, PIN).
     public func open(savedKey: Data) async -> String? { await opening { data in try OpenDatabase.openSaved(data: data, key: savedKey) } }
 
+    /// Opens every database the quick unlock has a key for; `first` (or the first that opens) becomes current.
+    /// A database whose key no longer fits loses its stored key. Returns an error key when none opened.
+    public func open(keys: [String: Data], first: String?) async -> String? {
+        let saved = target
+        var failure: String? = "pin_gone"
+        var current: String?
+        for k in known where keys[k.path] != nil && !order.contains(k.path) {
+            target = k
+            let problem = await open(savedKey: keys[k.path]!)
+            if problem == nil { current = current ?? k.path } else {
+                if problem == "error_wrong_key" { quick.remove(k.path) }
+                if k.path == first || failure == "pin_gone" { failure = problem }
+            }
+        }
+        if let want = first, order.contains(want) { switchTo(want) } else if let cur = current { switchTo(cur) }
+        if current == nil { target = saved } else { failure = nil; target = known.first { $0.path == dbRef?.path } }
+        return failure
+    }
+
     func opening(_ open: @escaping @Sendable (Data) throws -> OpenDatabase) async -> String? {
-        guard let ref = dbRef else { return "error_unreachable" }
+        guard let t = target else { return "error_unreachable" }
+        let ref = t.ref
         let file = url(ref)
         do {
             let (d, tree) = try await Task.detached { () throws -> (OpenDatabase, String) in
                 let d = try open(try Data(contentsOf: file))
                 return (d, d.tree())
             }.value
+            guard let root = Parse.tree(tree) else { return "error_damaged" }
+            // The same file opened twice replaces the first copy.
+            if dbRef?.path == ref.path { clearCurrent() } else { parked.removeAll { $0.ref.path == ref.path } }
+            park()
             db = d
             key = d.key()
-            root = Parse.tree(tree)
+            self.root = root
+            dbRef = ref
+            keyRef = t.keyFile
             pictures = [:]
-            Prefs.remember(ref)
+            order.removeAll { $0 == ref.path }
+            order.append(ref.path)
+            adding = false
+            Prefs.remember(ref, keyFile: t.keyFile)
+            Prefs.db = ref
+            known = Prefs.databases
+            target = known.first { $0.path == ref.path }
             touch()
             return nil
         } catch let e as KipassError {
@@ -97,12 +182,32 @@ public final class AppModel: ObservableObject {
         } catch { return "error_unreachable" }
     }
 
+    func clearCurrent() { db = nil; key = nil; root = nil; dbRef = nil; keyRef = nil; pictures = [:] }
+
+    /// Moves the current database to `parked`.
+    func park() {
+        guard let db, let key, let root, let dbRef else { return }
+        parked.append(Parked(ref: dbRef, keyRef: keyRef, db: db, key: key, root: root, pictures: pictures))
+        clearCurrent()
+    }
+
+    /// Puts an open database on screen; the one that was there waits.
+    public func switchTo(_ path: String) {
+        guard dbRef?.path != path, let i = parked.firstIndex(where: { $0.ref.path == path }) else { return }
+        let p = parked.remove(at: i)
+        park()
+        (db, key, root, dbRef, keyRef, pictures) = (p.db, p.key, p.root, p.ref, p.keyRef, p.pictures)
+        touch()
+    }
+
+    /// Locks all the open databases.
     public func lock() {
-        guard unlocked else { return }
-        db = nil
-        key = nil
-        root = nil
-        pictures = [:]
+        guard unlocked || !parked.isEmpty else { return }
+        clearCurrent()
+        parked = []
+        order = []
+        adding = false
+        stash = [:]
         lockCount += 1
     }
 
@@ -122,6 +227,7 @@ public final class AppModel: ObservableObject {
         defer { gate.leave() }
         saving = true
         defer { saving = false }
+        let path = ref.path
         let file = url(ref)
         let backup = Prefs.backupFolder.map { url($0) }
         let name = self.name
@@ -134,14 +240,20 @@ public final class AppModel: ObservableObject {
                 let d = try OpenDatabase.openSaved(data: after, key: next ?? key)
                 return (d, d.tree(), failed)
             }.value
-            guard unlocked else { return true }
-            db = d
             let tree2 = Parse.tree(tree)
-            root = tree2
-            if let next { self.key = next }
-            touch()
+            if dbRef?.path == path {
+                db = d
+                root = tree2
+                if let next { self.key = next }
+                touch()
+                if let tree2 { done?(tree2) }
+            } else if let i = parked.firstIndex(where: { $0.ref.path == path }) {
+                // The user switched to another database while this one was saving.
+                parked[i].db = d
+                if let tree2 { parked[i].root = tree2 }
+                if let next { parked[i].key = next }
+            } else { return true }
             say(L.t(backupFailed ? "backup_failed" : "saved"))
-            if let tree2 { done?(tree2) }
             return true
         } catch {
             say(L.t(error is KipassError ? "save_failed" : "save_unreachable"))
@@ -173,6 +285,19 @@ public final class AppModel: ObservableObject {
         } catch { return "error_unreachable" }
         choose(file)
         return await open(password: password)
+    }
+
+    /// Writes a new agents' database to `file` and opens it with its code, which is returned (the file cannot be
+    /// opened without it). Nil as the code means the file could not be written or opened.
+    public func createAgents(_ file: URL) async -> String? {
+        do {
+            let made = try await Task.detached { try createAgentsDatabase() }.value
+            try Self.write(file, made.data)
+            Prefs.remember(FileRef(url: file), keyFile: nil, agents: true)
+            known = Prefs.databases
+            choose(known.first { $0.path == file.path }!)
+            return await open(password: made.code) == nil ? made.code : nil
+        } catch { return nil }
     }
 
     public nonisolated static func now() -> Int64 { Int64(Date().timeIntervalSince1970) }

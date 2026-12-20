@@ -118,5 +118,10 @@
     "PIN",
     "PIN-код",
     "Code PIN"
+  ],
+  "change_master_password_warning": [
+    "KeePass on the computer will need the new password too.",
+    "KeePass на компьютере тоже будет требовать новый пароль.",
+    "KeePass sur l’ordinateur demandera aussi le nouveau mot de passe."
   ]
 }

@@ -33,6 +33,14 @@ public struct FileRef: Codable, Hashable {
     }
 }
 
+/// A database the app remembers. `agents` marks the ones made with "Create agents' database".
+public struct KnownDB: Codable, Hashable {
+    public var ref: FileRef
+    public var agents: Bool
+    public var keyFile: FileRef?
+    public var path: String { ref.path }
+}
+
 /// Settings of the app, in the user defaults. The database itself is never copied here.
 public enum Prefs {
     public static var defaults = UserDefaults.standard
@@ -49,17 +57,29 @@ public enum Prefs {
     static func ref(_ key: String) -> FileRef? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(FileRef.self, from: $0) } }
     static func set(_ key: String, _ v: FileRef?) { defaults.set(v.flatMap { try? JSONEncoder().encode($0) }, forKey: key) }
 
-    /// The database that opens at start, and its key file.
+    /// The database the unlock screen offers first, and its key file.
     public static var db: FileRef? { get { ref("db") } set { set("db", newValue) } }
     public static var keyFile: FileRef? { get { ref("key_file") } set { set("key_file", newValue) } }
 
-    /// Databases opened before, newest first.
-    public static var recent: [FileRef] {
-        get { defaults.data(forKey: "recent").flatMap { try? JSONDecoder().decode([FileRef].self, from: $0) } ?? [] }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "recent") }
+    /// Every database the app remembers, in the order they were added. An older single `db` becomes the first entry.
+    public static var databases: [KnownDB] {
+        get {
+            if let d = defaults.data(forKey: "databases"), let list = try? JSONDecoder().decode([KnownDB].self, from: d) { return list }
+            return db.map { [KnownDB(ref: $0, agents: false, keyFile: keyFile)] } ?? []
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "databases") }
     }
 
-    public static func remember(_ f: FileRef) { recent = Array(([f] + recent.filter { $0.path != f.path }).prefix(8)) }
+    /// Adds a database or updates its key file; the "for agents" label of a known one stays unless `agents` is given.
+    public static func remember(_ f: FileRef, keyFile: FileRef?, agents: Bool? = nil) {
+        var list = databases
+        if let i = list.firstIndex(where: { $0.ref.path == f.path }) {
+            list[i].ref = f
+            list[i].keyFile = keyFile
+            if let agents { list[i].agents = agents }
+        } else { list.append(KnownDB(ref: f, agents: agents ?? false, keyFile: keyFile)) }
+        databases = list
+    }
 
     /// "system" (default), "light" or "dark".
     public static var theme: String { get { defaults.string(forKey: "theme") ?? "system" } set { defaults.set(newValue, forKey: "theme") } }

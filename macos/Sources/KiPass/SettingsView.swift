@@ -68,7 +68,7 @@ struct SettingsView: View {
                     if quickUnlock {
                         if model.quick.touchIDAvailable {
                             Toggle(isOn: Binding(get: { touchID }, set: { on in
-                                if on, let key = model.key { model.quick.saveTouchID(secret: key) } else { model.quick.forgetTouchID() }
+                                if on { model.quick.saveTouchID(keys: model.keys) } else { model.quick.forgetTouchID() }
                                 refresh()
                             })) {
                                 VStack(alignment: .leading) { Text(L.t("touch_id")); Text(L.t("touch_id_text")).font(.caption).foregroundStyle(.secondary) }
@@ -112,6 +112,23 @@ struct SettingsView: View {
                         VStack(alignment: .leading) { Text(L.t("new_database")); Text(L.t("new_database_text")).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
+                Section(L.t("databases")) {
+                    ForEach(model.known, id: \.path) { k in
+                        LabeledContent {
+                            HStack {
+                                Toggle(L.t("for_agents"), isOn: Binding(get: { k.agents }, set: { model.setAgents(k.path, $0) })).toggleStyle(.checkbox)
+                                Button(L.t("remove")) { model.forget(k.path) }.disabled(model.order.contains(k.path))
+                            }
+                        } label: {
+                            VStack(alignment: .leading) { Text(k.ref.name); Text(k.ref.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+                        }
+                    }
+                    LabeledContent {
+                        Button(L.t("create")) { nested = .newAgents }
+                    } label: {
+                        VStack(alignment: .leading) { Text(L.t("create_agents")); Text(L.t("agents_note")).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
                 Section(L.t("updates")) {
                     LabeledContent {
                         HStack {
@@ -142,6 +159,10 @@ struct SettingsView: View {
             switch sheet {
             case .pin(let settings): PinSheet(settings: settings)
             case .changePassword: ChangePasswordSheet { _ in Task { await Quick.offer(model: model, session: session, withPassword: true) } }
+            case .newAgents:
+                NewAgentsSheet { file, code in
+                    Task { try? await Task.sleep(nanoseconds: 600_000_000); session.sheet = .agentsCreated(file: file, code: code) }
+                }
             default: NewDatabaseSheet { _ in Task { try? await Task.sleep(nanoseconds: 600_000_000); await Quick.offer(model: model, session: session, withPassword: true) } }
             }
         }

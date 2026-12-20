@@ -243,7 +243,7 @@ struct PinSheet: View {
     func submit() {
         if one.count != 4 { error = L.t("pin_create_text"); return }
         if one != two { error = L.t("pin_differs"); return }
-        if let key = model.key { model.quick.setPin(one, secret: key) }
+        model.quick.setPin(one, keys: model.keys)
         done = true
         dismiss()
     }
@@ -315,9 +315,8 @@ struct ChangePasswordSheet: View {
         Task {
             guard let next = try? await Task.detached(operation: { [keyFile] in try makeKey(password: password, keyFile: keyFile) }).value else { return }
             if await model.change(next: next, { b, k in try KiPassKit.changeKey(data: b, key: k, newKey: next, now: AppModel.now()) }) {
-                // The PIN and Touch ID held the old key.
-                model.quick.forget()
-                Prefs.pinDeclined = false
+                // The PIN and Touch ID held the old key of this database only.
+                if let path = model.dbRef?.path { model.quick.remove(path) }
                 model.say(L.t("key_changed"))
                 changed(next)
             }
@@ -339,6 +338,48 @@ struct OtpKeySheet: View {
             Text(L.t("enter_key_text")).font(.callout).foregroundStyle(.secondary)
             TextField("otpauth://… / JBSWY3DP…", text: $text)
             if !error.isEmpty { Text(error).foregroundStyle(.red).font(.callout) }
+        }
+    }
+}
+
+/// Asks for a file and makes an agents' database there, then opens it with its code.
+struct NewAgentsSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    let created: (String, String) -> Void
+
+    var body: some View {
+        SheetFrame(title: L.t("create_agents"), primary: L.t("ok"), width: 400, onPrimary: submit) {
+            Text(L.t("agents_note")).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    func submit() {
+        guard let url = Pick.save(name: L.t("agents_file"), ext: "kdbx") else { return }
+        dismiss()
+        Task {
+            if let code = await model.createAgents(url) { created(url.path, code) } else { model.say(L.t("error_unreachable")) }
+        }
+    }
+}
+
+/// The code of a new agents' database, shown once, with the command that gives it to the agents' program.
+struct AgentsCreatedSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    let file: String
+    let code: String
+
+    var command: String { "kipass-agent setup \"\(file)\"" }
+
+    var body: some View {
+        SheetFrame(title: L.t("agents_created"), primary: L.t("close"), cancel: nil, width: 460, onPrimary: { dismiss() }) {
+            Text(L.t("agents_code")).font(.caption).foregroundStyle(.secondary)
+            Text(code).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+            Button(L.t("copy_code")) { Pasteboard.copy(code, model: model) }
+            Text(L.t("agents_give")).font(.callout).foregroundStyle(.secondary)
+            Text(command).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+            Text(L.t("agents_note")).font(.callout).foregroundStyle(.secondary)
         }
     }
 }

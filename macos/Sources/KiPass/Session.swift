@@ -15,7 +15,7 @@ enum Editing: Equatable {
 }
 
 enum Sheet: Identifiable {
-    case settings, groupEditor(String?), chooseGroups(String), restoreTo(String), newDatabase, pin(settings: Bool), changePassword
+    case settings, groupEditor(String?), chooseGroups(String), restoreTo(String), newDatabase, newAgents, agentsCreated(file: String, code: String), pin(settings: Bool), changePassword
     var id: String {
         switch self {
         case .settings: "settings"
@@ -23,6 +23,8 @@ enum Sheet: Identifiable {
         case .chooseGroups(let e): "groups-\(e)"
         case .restoreTo(let e): "restore-\(e)"
         case .newDatabase: "new"
+        case .newAgents: "new-agents"
+        case .agentsCreated: "agents-created"
         case .pin: "pin"
         case .changePassword: "password"
         }
@@ -50,10 +52,29 @@ final class Session: ObservableObject {
     @Published var sheet: Sheet?
     @Published var confirm: Confirm?
 
+    /// The database the selection below belongs to.
+    var currentPath: String?
+
+    /// What is kept for each open database while another one is on screen.
+    struct ViewState { var place = Place.all, entryID: String?, query = "" }
+
     init(_ model: AppModel) { self.model = model }
+
+    /// Another database came on screen: keeps the selection of the one that left and restores the new one's.
+    func follow(_ path: String?) {
+        if let cur = currentPath, let path, cur != path { model.stash[cur] = ViewState(place: place, entryID: entryID, query: query) }
+        currentPath = path
+        guard let path else { return }
+        let st = model.stash[path] as? ViewState ?? ViewState()
+        editing = nil
+        place = st.place
+        entryID = st.entryID
+        query = st.query
+    }
 
     /// Back to the start after a lock.
     func reset() {
+        currentPath = nil
         place = .all
         entryID = nil
         editing = nil

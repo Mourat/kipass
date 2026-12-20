@@ -15,22 +15,26 @@ struct UnlockView: View {
     var automatic = true
 
     var quick: Bool { Prefs.quickUnlock }
+    var target: KnownDB? { model.target }
+    /// The PIN and Touch ID work for this database only if its key was stored by an earlier unlock with the password.
+    var quickReady: Bool { quick && target.map { model.quick.has($0.path) } == true }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84)
                 Text("KiPass").font(.largeTitle.bold())
-                if model.dbRef == nil { welcome } else { unlock }
+                if target == nil { welcome } else { unlock }
+                if model.adding { Button(L.t("cancel")) { model.adding = false }.buttonStyle(.link) }
             }
             .frame(maxWidth: 400)
             .padding(28)
             .frame(maxWidth: .infinity, minHeight: 520)
         }
         .onAppear {
-            if automatic && quick && model.quick.touchIDSet && !usePassword && model.dbRef != nil { Task { await openWithTouchID() } }
+            if automatic && quickReady && model.quick.touchIDSet && !usePassword { Task { await openWithTouchID() } }
         }
-        .onChange(of: model.dbRef?.path) { _ in usePassword = false; error = ""; pin = "" }
+        .onChange(of: model.target?.path) { _ in usePassword = false; error = ""; pin = "" }
     }
 
     var welcome: some View {
@@ -38,12 +42,13 @@ struct UnlockView: View {
             Text(L.t("welcome_macos")).multilineTextAlignment(.center).foregroundStyle(.secondary)
             Button(L.t("choose_database")) { choose() }.buttonStyle(.borderedProminent).controlSize(.large).frame(maxWidth: .infinity)
             Button(L.t("new_database")) { session.sheet = .newDatabase }.controlSize(.large).frame(maxWidth: .infinity)
+            Button(L.t("create_agents") + "…") { session.sheet = .newAgents }.controlSize(.large).frame(maxWidth: .infinity)
         }
     }
 
     @ViewBuilder var unlock: some View {
         fileCard
-        if quick && model.quick.pinSet && !usePassword {
+        if quickReady && model.quick.pinSet && !usePassword {
             SecureField(L.t("pin_enter"), text: $pin)
                 .textFieldStyle(.roundedBorder).controlSize(.large).multilineTextAlignment(.center)
                 .onChange(of: pin) { v in
@@ -64,8 +69,8 @@ struct UnlockView: View {
                 Button(L.t("open")) { Task { await openWithPassword() } }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
                 if working { ProgressView().controlSize(.small) }
             }
-            if quick && model.quick.touchIDSet { Button(L.t("unlock_touch_id")) { Task { await openWithTouchID() } }.controlSize(.large) }
-            else if quick && model.quick.pinSet { Button(L.t("use_pin")) { usePassword = false; error = "" }.buttonStyle(.link) }
+            if quickReady && model.quick.touchIDSet { Button(L.t("unlock_touch_id")) { Task { await openWithTouchID() } }.controlSize(.large) }
+            else if quickReady && model.quick.pinSet { Button(L.t("use_pin")) { usePassword = false; error = "" }.buttonStyle(.link) }
             Button(L.t("new_database")) { session.sheet = .newDatabase }.buttonStyle(.link)
         }
     }
@@ -75,18 +80,30 @@ struct UnlockView: View {
     }
 
     var fileCard: some View {
-        let ref = model.dbRef!
+        let ref = target!.ref
         return VStack(alignment: .leading, spacing: 4) {
-            Text(ref.name).font(.headline).lineLimit(1).truncationMode(.middle)
-            Text(ref.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-            Menu(L.t("other_database")) {
-                ForEach(Prefs.recent.filter { $0.path != ref.path && FileManager.default.fileExists(atPath: $0.path) }, id: \.path) { r in
-                    Button(r.name) { model.choose(r, keyFile: nil) }
-                }
-                Divider()
-                Button(L.t("choose_database")) { choose() }
+            HStack {
+                Text(ref.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                if target!.agents { Text(L.t("for_agents")).font(.caption2).padding(.horizontal, 6).padding(.vertical, 1).background(.quaternary, in: Capsule()) }
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            Text(ref.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+            let others = model.known.filter { $0.path != ref.path && !model.order.contains($0.path) && FileManager.default.fileExists(atPath: $0.path) }
+            if !others.isEmpty {
+                Divider().padding(.vertical, 2)
+                Text(L.t("databases")).font(.caption).foregroundStyle(.secondary)
+                ForEach(others, id: \.path) { k in
+                    Button { model.choose(k) } label: {
+                        HStack(spacing: 6) {
+                            Text(k.ref.name).lineLimit(1).truncationMode(.middle)
+                            if k.agents { Text(L.t("for_agents")).font(.caption2).foregroundStyle(.secondary) }
+                        }
+                    }.buttonStyle(.link)
+                }
+            }
+            HStack(spacing: 12) {
+                Button(L.t("choose_database")) { choose() }.buttonStyle(.link)
+                Button(L.t("create_agents") + "…") { session.sheet = .newAgents }.buttonStyle(.link)
+            }.padding(.top, 2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -95,7 +112,7 @@ struct UnlockView: View {
 
     var keyFileRow: some View {
         HStack {
-            if let k = model.keyRef {
+            if let k = target?.keyFile {
                 Text(L.t("key_file") + ": " + k.name).lineLimit(1).truncationMode(.middle)
                 Button(L.t("remove_key_file")) { model.setKeyFile(nil) }.buttonStyle(.link)
             } else {
@@ -128,36 +145,39 @@ struct UnlockView: View {
         working = true
         let entered = pin
         let quick = model.quick
-        let key = await Task.detached { quick.open(pin: entered) }.value
+        let keys = await Task.detached { quick.open(pin: entered) }.value
         var problem: String?
-        if let key {
-            problem = await model.open(savedKey: key)
-            if problem == "error_wrong_key" { model.quick.forget(); problem = "master_password_changed" }
+        if let keys {
+            problem = await model.open(keys: keys, first: target?.path)
+            if problem == "error_wrong_key" { problem = "master_password_changed" }
         } else if !model.quick.pinSet { problem = "pin_gone" }
         working = false
-        if key != nil && problem == nil { return }
-        if !model.quick.pinSet { usePassword = true }
+        if keys != nil && problem == nil { return }
+        if !model.quick.has(target?.path ?? "") || !model.quick.pinSet { usePassword = true }
         pin = ""
         error = problem.map { L.t($0) } ?? L.t("pin_wrong", model.quick.left)
     }
 
     func openWithTouchID() async {
         if working { return }
-        guard let key = await model.quick.openWithTouchID() else { return }
+        guard let keys = await model.quick.openWithTouchID() else { return }
         working = true
-        var problem = await model.open(savedKey: key)
+        var problem = await model.open(keys: keys, first: target?.path)
         working = false
-        if problem == "error_wrong_key" { model.quick.forget(); usePassword = true; problem = "master_password_changed" }
-        if let problem { error = L.t(problem) }
+        if problem == "error_wrong_key" { usePassword = true; problem = "master_password_changed" }
+        if let problem { error = L.t(problem); usePassword = true }
     }
 }
 
 enum Quick {
-    /// After a first unlock with the master password: Touch ID is set up on its own, then the PIN is offered once.
+    /// After an unlock with the master password: the key is added to the quick unlock that is set up; Touch ID is set up
+    /// on its own, then the PIN is offered once.
     @MainActor
     static func offer(model: AppModel, session: Session, withPassword: Bool) async {
-        guard withPassword, Prefs.quickUnlock, let key = model.key else { return }
-        if !model.quick.touchIDSet && model.quick.touchIDAvailable { model.quick.saveTouchID(secret: key) }
-        if !model.quick.pinSet && !Prefs.pinDeclined { session.sheet = .pin(settings: false) }
+        guard withPassword, Prefs.quickUnlock, let path = model.dbRef?.path, let key = model.key else { return }
+        let q = model.quick
+        q.add(path, key: key)
+        if !q.touchIDSet && q.touchIDAvailable { q.saveTouchID(keys: model.keys) }
+        if !q.pinSet && !Prefs.pinDeclined { session.sheet = .pin(settings: false) }
     }
 }

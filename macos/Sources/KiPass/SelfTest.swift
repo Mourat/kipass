@@ -95,18 +95,62 @@ enum SelfTest {
         try check(await m.open(password: "new-password") == nil, "new password opens")
         try check(m.root!.allEntries().contains { $0.title == "First" } && m.root!.groups.count == empty + 13, "reopened database has the changes")
 
-        // Quick unlock: the PIN opens the key, three wrong PINs delete it.
+        // Quick unlock: the PIN opens the keys, three wrong PINs delete them.
         let q = m.quick
-        q.setPin("1234", secret: m.key!)
+        q.setPin("1234", keys: m.keys)
         try check(q.pinSet, "pin is set")
         try check(q.open(pin: "0000") == nil && q.left == 2, "wrong pin counts")
-        try check(q.open(pin: "1234") == m.key!, "right pin gives the key")
+        try check(q.open(pin: "1234") == m.keys, "right pin gives the keys")
         for _ in 0..<3 { _ = q.open(pin: "9999") }
         try check(!q.pinSet && q.open(pin: "1234") == nil, "three wrong pins delete it")
-        q.saveTouchID(secret: m.key!)
+        q.saveTouchID(keys: m.keys)
         try check(q.touchIDSet, "touch id secret kept")
         q.forget()
         try check(!q.touchIDSet, "forget removes it")
+        m.lock()
+
+        // Two databases open together, one PIN for both, edits saved in each.
+        let m2 = AppModel(secrets: MemoryStore())
+        let fa = dir.appendingPathComponent("A.kdbx"), fb = dir.appendingPathComponent("B.kdbx")
+        try check(await m2.create(fa, password: "pw-a") == nil, "create A")
+        m2.beginAdding()
+        try check(m2.target == nil || m2.target?.path != fa.path, "the open one is not offered again")
+        try check(await m2.create(fb, password: "pw-b") == nil, "create B")
+        try check(m2.order == [fa.path, fb.path] && m2.dbRef?.path == fb.path && m2.parked.count == 1, "both open, B on screen")
+        var rootID = m2.root!.id
+        try check(await m2.change { b, k in try saveGroup(data: b, key: k, id: nil, parent: rootID, name: "In B", icon: "", now: now) }, "edit B")
+        m2.switchTo(fa.path)
+        try check(m2.dbRef?.path == fa.path && !m2.root!.groups.contains { $0.name == "In B" }, "switched to A")
+        rootID = m2.root!.id
+        try check(await m2.change { b, k in try saveGroup(data: b, key: k, id: nil, parent: rootID, name: "In A", icon: "", now: now) }, "edit A")
+        m2.switchTo(fb.path)
+        try check(m2.root!.groups.contains { $0.name == "In B" } && m2.parked[0].root.groups.contains { $0.name == "In A" }, "each keeps its edit")
+        let q2 = m2.quick
+        q2.setPin("4321", keys: m2.keys)
+        m2.lock()
+        try check(m2.order.isEmpty && !m2.unlocked, "lock closes all")
+        let keys = q2.open(pin: "4321")
+        try check(keys?.count == 2, "one pin gives both keys")
+        try check(await m2.open(keys: keys!, first: fa.path) == nil && m2.order.count == 2 && m2.dbRef?.path == fa.path, "quick unlock opens both")
+        try check(m2.root!.groups.contains { $0.name == "In A" } && m2.parked[0].root.groups.contains { $0.name == "In B" }, "saved edits are there")
+        // A key added without the PIN (Touch ID is not involved) is opened by the same PIN.
+        m2.lock()
+        let fc = dir.appendingPathComponent("C.kdbx")
+        try check(await m2.create(fc, password: "pw-c") == nil, "create C")
+        q2.add(fc.path, key: m2.key!)
+        m2.lock()
+        try check(q2.open(pin: "4321")?.count == 3, "a later key opens with the same pin")
+        m2.lock()
+
+        // The agents' database: made with a code, the code opens it again.
+        let fd = dir.appendingPathComponent("agents.kdbx")
+        let code = await m2.createAgents(fd)
+        try check(code != nil && m2.unlocked && m2.agents(fd.path), "agents' database created and open")
+        m2.lock()
+        m2.choose(m2.known.first { $0.path == fd.path }!)
+        try check(await m2.open(password: "wrong") == "error_wrong_key", "agents' database refuses a wrong code")
+        try check(await m2.open(password: code!) == nil && m2.agents(m2.dbRef!.path), "agents' database reopened with its code")
+        m2.lock()
 
         // Icons, strings, generator, updates.
         try check(Array(Symbols.png("key").prefix(4)) == [0x89, 0x50, 0x4E, 0x47], "icon png")
@@ -125,7 +169,6 @@ enum SelfTest {
         kc.put("probe", nil)
         var live = "skipped"
         do { live = try await Updates.check(current: "0.0.0")?.version ?? "none" } catch { live = "error \(error.localizedDescription)" }
-        m.lock()
-        return "ok groups=\(empty + 13) touchid=\(q.touchIDAvailable) keychain=\(keychain) update=\(live)"
+        return "ok groups=\(empty + 13) touchid=\(q.touchIDAvailable) databases=\(m2.known.count) keychain=\(keychain) update=\(live)"
     }
 }
