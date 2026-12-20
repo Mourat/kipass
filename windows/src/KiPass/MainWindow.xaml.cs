@@ -182,11 +182,11 @@ public sealed partial class MainWindow : Window
     {
         Directory.CreateDirectory(dir);
         (AppWindow.Presenter as OverlappedPresenter)?.Maximize();
-        async Task Save(string name)
+        async Task Save(string name, UIElement? target = null)
         {
             await Task.Delay(900);
             var bmp = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
-            await bmp.RenderAsync(Root);
+            await bmp.RenderAsync(target ?? Root);
             var pixels = await bmp.GetPixelsAsync();
             using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
             var enc = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
@@ -243,6 +243,16 @@ public sealed partial class MainWindow : Window
             view.Edit(model.Root!.AllEntries().First(e => e.Title == "Example Mail"));
             await Save($"9-edit-{theme}");
             view.CloseEdit();
+            // The icon picker with suggestions for a title; a dialog is a popup, so it is drawn by itself.
+            var picker = Dialogs.PickIcon(new IconRef(0, null), "Gmail");
+            await Task.Delay(900);
+            foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot))
+                if (popup.Child is ContentDialog dialog)
+                {
+                    await Save($"12-icons-{theme}", dialog);
+                    dialog.Hide();
+                }
+            await picker;
             view.GoSettings();
             await Save($"10-settings-{theme}");
             model.Lock();
@@ -288,13 +298,34 @@ public sealed partial class MainWindow : Window
         }
         var root = model.Root!;
         await Dialog("generator", () => Dialogs.Generate());
-        await Dialog("icons", () => Dialogs.PickIcon(new IconRef(0, null)));
+        await Dialog("icons", () => Dialogs.PickIcon(new IconRef(0, null), "Gmail"));
         await Dialog("groups", () => Dialogs.ChooseGroups(root, []));
         await Dialog("group", () => Dialogs.ChooseGroup(root, "x"));
         await Dialog("pin", () => Dialogs.OfferPin(true));
         await Dialog("new database", () => Dialogs.NewDatabase());
         await Dialog("agents code", () => Dialogs.AgentsCreated("code-for-the-test", @"C:\Users\Test User\agents.kdbx"));
         await Dialog("pin ask", () => Dialogs.AskPin());
+
+        // A new entry's icon follows its title until one is picked by hand; the core suggests by meaning.
+        view.GoGroup(null);
+        view.Edit(null);
+        await Task.Delay(400);
+        if (view.Editor is not { } editor) failed.Add("no editor");
+        else
+        {
+            editor.Type("Title", "Gmail");
+            await Task.Delay(400); // TextChanged is raised after the text is laid out
+            if (editor.Icon.Own != "mail") failed.Add("title Gmail did not give the mail icon: " + editor.Icon.Own);
+            editor.PickByHand(new IconRef(0, null, "key"));
+            editor.Type("Title", "Gmail work");
+            await Task.Delay(400);
+            if (editor.Icon.Own != "key") failed.Add("a picked icon did not survive a title change");
+            view.CloseEdit();
+        }
+        view.Edit(mail);
+        await Task.Delay(300);
+        if (view.Editor is { } existing) { var before = existing.Icon; existing.Type("Title", "Gmail"); await Task.Delay(400); if (existing.Icon != before) failed.Add("editing an entry changed its icon"); }
+        view.CloseEdit();
 
         // Two databases: the second opens next to the first, each keeps its own place, lock closes both.
         await Step("select", () => view.ShowEntry(mail));

@@ -239,6 +239,8 @@ internal sealed class MainView : Grid
         }
     }
 
+    internal EditView? Editor => detail.Content as EditView;
+
     public bool Editing => detail.Content is EditView;
 
     public string? CurrentEntryId => entry?.Id;
@@ -453,7 +455,18 @@ internal sealed class MainView : Grid
         var name = new TextBox { Header = L.T("group_name"), Text = g?.Name ?? "", Width = 340 };
         var icon = g?.Icon ?? new IconRef(48, null);
         var pick = new Button { Content = Ui.Badge(icon, 40, Ui.TintOf(name.Text)) };
-        pick.Click += async (_, _) => { icon = await Dialogs.PickIcon(icon) ?? icon; pick.Content = Ui.Badge(icon, 40, Ui.TintOf(name.Text)); };
+        var manual = false; // a new category's icon follows its name until the person picks one
+        pick.Click += async (_, _) =>
+        {
+            if (await Dialogs.PickIcon(icon, name.Text) is { } chosen) { icon = chosen; manual = true; }
+            pick.Content = Ui.Badge(icon, 40, Ui.TintOf(name.Text));
+        };
+        name.TextChanged += (_, _) =>
+        {
+            if (g != null || manual) return;
+            icon = Dialogs.FollowText(name.Text, 48);
+            pick.Content = Ui.Badge(icon, 40, Ui.TintOf(name.Text));
+        };
         var panel = new StackPanel { Spacing = 12, Children = { name, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { pick, new TextBlock { Text = L.T("change_icon"), VerticalAlignment = VerticalAlignment.Center } } } } };
         if (!await Ui.Ask(L.T(g == null ? "new_group" : "edit_group"), panel, L.T("save")) || name.Text.Trim().Length == 0) return;
         var json = Dialogs.IconJson(icon);

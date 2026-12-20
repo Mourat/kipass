@@ -95,8 +95,15 @@ internal static class Dialogs
         return o.ToJsonString();
     }
 
-    /// Picks an icon: the KiPass set first, then the standard icons of KeePass.
-    public static async Task<IconRef?> PickIcon(IconRef current)
+    /// The KiPass icons that fit a title or address, best first; saved like any pick from the "by meaning" set.
+    public static List<string> SuggestIcons(string text) =>
+        text.Trim().Length == 0 ? [] : KipassCoreMethods.SuggestIcons(text, 8).Where(n => IconData.Own.Any(o => o.Name == n)).ToList();
+
+    /// The icon a new item shows while its title is typed: the first suggestion, or the default one of its kind.
+    public static IconRef FollowText(string text, int defaultId) => SuggestIcons(text) is [var first, ..] ? new IconRef(defaultId, null, first) : new IconRef(defaultId, null);
+
+    /// Picks an icon: the ones that fit `text` (the title), the KiPass set, then the standard icons of KeePass.
+    public static async Task<IconRef?> PickIcon(IconRef current, string text = "")
     {
         IconRef? chosen = null;
         var d = Dialog(L.T("change_icon"), null, null, L.T("cancel"));
@@ -114,11 +121,18 @@ internal static class Dialogs
         }
         var own = IconData.Own.Select(o => (new IconRef(current.Id, null, o.Name), current.Own == o.Name, (string?)o.Name.Replace('_', ' ')));
         var standard = Enumerable.Range(0, IconData.Standard.Length).Select(i => (new IconRef(i, null), current.Custom == null && current.Own == null && current.Id == i, (string?)null));
-        d.Content = new ScrollViewer
+        TextBlock Heading(string key, int top) => new() { Text = L.T(key), Style = Ui.Style("BodyStrongTextBlockStyle"), Margin = new Thickness(4, top, 0, 8) };
+        var panel = new StackPanel();
+        if (SuggestIcons(text) is { Count: > 0 } suggested)
         {
-            Height = 460, Width = 520,
-            Content = new StackPanel { Children = { new TextBlock { Text = L.T("icons_by_meaning"), Style = Ui.Style("BodyStrongTextBlockStyle"), Margin = new Thickness(4, 8, 0, 8) }, Grid(own), new TextBlock { Text = L.T("icons_keepass"), Style = Ui.Style("BodyStrongTextBlockStyle"), Margin = new Thickness(4, 16, 0, 8) }, Grid(standard) } },
-        };
+            panel.Children.Add(Heading("icons_suggested", 8));
+            panel.Children.Add(Grid(suggested.Select(n => (new IconRef(current.Id, null, n), current.Own == n, (string?)n.Replace('_', ' ')))));
+        }
+        panel.Children.Add(Heading("icons_by_meaning", panel.Children.Count == 0 ? 8 : 16));
+        panel.Children.Add(Grid(own));
+        panel.Children.Add(Heading("icons_keepass", 16));
+        panel.Children.Add(Grid(standard));
+        d.Content = new ScrollViewer { Height = 460, Width = 520, Content = panel };
         await d.ShowAsync();
         return chosen;
     }

@@ -25,6 +25,9 @@ internal sealed class EditView : UserControl
     readonly List<(string Name, byte[]? Data)> files = [];
     readonly List<string> originalFiles = [];
     IconRef icon;
+    bool manualIcon; // a new entry's icon follows its title until the person picks one
+    Button? pickButton;
+    readonly Dictionary<string, TextBox> boxes = [];
     long? expiry;
     string snapshot = "";
     readonly Button save;
@@ -72,13 +75,19 @@ internal sealed class EditView : UserControl
     {
         var line = Get(key);
         var box = new TextBox { Header = label, Text = line.Value, AcceptsReturn = multi, TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multi ? 110 : 0 };
-        box.TextChanged += (_, _) => { line.Value = box.Text; model.Touch(); };
+        box.TextChanged += (_, _) =>
+        {
+            line.Value = box.Text;
+            model.Touch();
+            if (key is "Title" or "URL" && entry == null && !manualIcon) SetIcon(Dialogs.FollowText(Get("Title").Value + " " + Get("URL").Value, 0));
+        };
+        boxes[key] = box;
         return box;
     }
 
     void BuildForm()
     {
-        var pick = new Button { Content = Ui.Badge(icon, 48, Ui.TintOf(Get("Title").Value)), Padding = new Thickness(4), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
+        var pick = pickButton = new Button { Content = Ui.Badge(icon, 48, Ui.TintOf(Get("Title").Value)), Padding = new Thickness(4), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
         void ChooseIcon() => ChangeIcon(pick);
         pick.Click += (_, _) => ChooseIcon();
         body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { pick, Ui.Button(L.T("change_icon"), ChooseIcon) } });
@@ -103,9 +112,20 @@ internal sealed class EditView : UserControl
         body.Children.Add(ExpiryRow());
     }
 
+    void SetIcon(IconRef r)
+    {
+        icon = r;
+        if (pickButton != null) pickButton.Content = Ui.Badge(icon, 48, Ui.TintOf(Get("Title").Value));
+    }
+
+    /// For the tests.
+    public IconRef Icon => icon;
+    public void Type(string key, string text) => boxes[key].Text = text;
+    public void PickByHand(IconRef r) { manualIcon = true; SetIcon(r); }
+
     async void ChangeIcon(Button button)
     {
-        if (await Dialogs.PickIcon(icon) is { } chosen) { icon = chosen; button.Content = Ui.Badge(icon, 48, Ui.TintOf(Get("Title").Value)); }
+        if (await Dialogs.PickIcon(icon, Get("Title").Value + " " + Get("URL").Value) is { } chosen) { manualIcon = true; SetIcon(chosen); }
     }
 
     UIElement ExpiryRow()
