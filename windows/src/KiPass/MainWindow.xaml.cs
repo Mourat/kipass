@@ -31,11 +31,12 @@ public sealed partial class MainWindow : Window
         Root.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => model.Touch()), true);
         Root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, _) => model.Touch()), true);
         Root.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => model.Touch()), true);
-        AppWindow.Changed += (_, a) =>
+        AppWindow.Changed += (_, _) =>
         {
-            if (!a.DidPresenterChange) return;
+            // Minimising changes the presenter's state, not the presenter; a window hidden to the tray keeps its time.
             var min = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
-            minimizedAt = min ? DateTime.UtcNow : null;
+            if (min) minimizedAt ??= DateTime.UtcNow;
+            else if (AppWindow.IsVisible) minimizedAt = null;
         };
         Tray.Attach(this);
         if (Prefs.TrayOnClose && !App.TestRun) Tray.Add();
@@ -297,6 +298,24 @@ public sealed partial class MainWindow : Window
         }
         model.Lock();
         QuickUnlock.Forget();
+
+        // Lock on minimise and on hiding to the tray, with the delay at 0 (test settings).
+        Prefs.LockOnMinimize = true;
+        Prefs.LockDelay = 0;
+        foreach (var how in new[] { "minimise", "tray" })
+        {
+            model.Choose(demo, "");
+            problem = await model.Open(Demo.Password);
+            if (problem != null) { failed.Add("open for lock: " + problem); break; }
+            Opened(false, null);
+            await Task.Delay(500);
+            if (how == "minimise") ((OverlappedPresenter)AppWindow.Presenter).Minimize(); else HideToTray();
+            await Task.Delay(2500);
+            if (model.Unlocked || Host.Content is not UnlockView) failed.Add("no lock after " + how);
+            ShowFromTray();
+            await Task.Delay(500);
+        }
+        Prefs.LockDelay = 60;
         return failed.Count == 0 ? "ok 8 pages, 8 dialogs and 2 databases" : "fail " + string.Join("; ", failed);
     }
 }

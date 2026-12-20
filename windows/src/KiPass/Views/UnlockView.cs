@@ -71,7 +71,8 @@ internal sealed class UnlockView : Grid
         body.Children.Add(password);
         body.Children.Add(error);
         var open = Ui.Button(L.T("open"), OpenWithPassword, true);
-        var openRow = new Grid { ColumnSpacing = 12 };
+        var openRow = new Grid();
+        busy.Margin = new Thickness(12, 0, 0, 0);
         openRow.ColumnDefinitions.Add(new ColumnDefinition());
         openRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         openRow.Children.Add(Wide(open));

@@ -8,6 +8,27 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- The KiPass teal (#1F6586, the icon colour) in place of the system accent. Light theme fills use Dark1, dark theme fills use Light2. -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <Color x:Key="SystemAccentColor">#1F6586</Color>
+                    <Color x:Key="SystemAccentColorDark1">#1F6586</Color>
+                    <Color x:Key="SystemAccentColorDark2">#17506B</Color>
+                    <Color x:Key="SystemAccentColorDark3">#103A4F</Color>
+                    <Color x:Key="SystemAccentColorLight1">#4D9BBF</Color>
+                    <Color x:Key="SystemAccentColorLight2">#6FB3D2</Color>
+                    <Color x:Key="SystemAccentColorLight3">#9CCDE3</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <Color x:Key="SystemAccentColor">#6FB3D2</Color>
+                    <Color x:Key="SystemAccentColorDark1">#1F6586</Color>
+                    <Color x:Key="SystemAccentColorDark2">#17506B</Color>
+                    <Color x:Key="SystemAccentColorDark3">#103A4F</Color>
+                    <Color x:Key="SystemAccentColorLight1">#4D9BBF</Color>
+                    <Color x:Key="SystemAccentColorLight2">#6FB3D2</Color>
+                    <Color x:Key="SystemAccentColorLight3">#9CCDE3</Color>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
