@@ -452,6 +452,11 @@ pub fn create(name: &str, password: &str) -> Result<Vec<u8>, Error> {
     Database::new(4, name).to_checked_bytes(&CompositeKey::new(Some(password), None)?)
 }
 
+/// A new, empty agents' database with a light key derivation, and the generated code that opens it.
+pub fn create_agents() -> Result<(Vec<u8>, String), Error> {
+    kdbx::agents::create_agents_database()
+}
+
 /// The database `data` with a copy of the entry next to it.
 pub fn duplicate(data: &[u8], key: &[u8], id: &str, suffix: &str, now: i64) -> Result<Vec<u8>, Error> {
     let key = CompositeKey::from_bytes(key)?;

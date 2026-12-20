@@ -123,26 +123,8 @@ fn main() -> glib::ExitCode {
                             });
                         }
                     }
-                    if let Some(name) = devtest::env("KIPASS_DEV_AGENTS") {
-                        // Open the named group of the TEST database to agents and save, to check the agents' copy.
-                        let uuid = ui.open.borrow().as_ref().and_then(|o| o.groups.iter().find(|g| g.name == name).map(|g| g.uuid.clone()));
-                        if let Some(uuid) = uuid {
-                            let made = Rc::new(RefCell::new(None));
-                            let m = made.clone();
-                            ui.edit(move |db, _| {
-                                *m.borrow_mut() = set_agents(db, &uuid, true, false)?;
-                                Ok(Some((Some(uuid.clone()), None)))
-                            });
-                            ui.save(None);
-                            ui.show_agents_code(made.take());
-                        }
-                    }
-                    if let Some(name) = devtest::env("KIPASS_DEV_GROUPFORM") {
-                        let uuid = ui.open.borrow().as_ref().and_then(|o| o.groups.iter().find(|g| g.name == name).map(|g| g.uuid.clone()));
-                        if uuid.is_some() {
-                            ui.refresh(uuid, None);
-                            ui.edit_group();
-                        }
+                    if let Some(p) = devtest::env("KIPASS_DEV_NEW_AGENTS") {
+                        ui.create_agents_database(p.into());
                     }
                     if let Some(p) = devtest::env("KIPASS_DEV_NEW_DB") {
                         ui.create_database(p.into(), prompt::KeyInput { password: Some("test-pass".into()), key_file: None });
@@ -493,6 +475,10 @@ impl Ui {
             let u = ui.clone();
             ui.confirm_discard(move || u.new_database());
         }));
+        add("m_menuFileNewAgents", Box::new(|ui| {
+            let u = ui.clone();
+            ui.confirm_discard(move || u.new_agents_database());
+        }));
         add("m_menuFileChangeMasterKey", Box::new(|ui| ui.change_master_key())).set_enabled(false);
         add("m_menuFileClose", Box::new(|ui| {
             let u = ui.clone();
@@ -748,6 +734,39 @@ impl Ui {
             let u = ui.clone();
             keyform::show(ui.win.upcast_ref(), &strings::plain("KPRes.CreateMasterKey", "Create Master Key"), move |input| u.create_database(path.clone(), input));
         });
+    }
+
+    /// Asks where to save, then makes the agents' database there.
+    fn new_agents_database(self: &Rc<Self>) {
+        let dlg = gtk::FileDialog::builder().title(tr("Create agents' database")).initial_name(tr("agents.kdbx")).build();
+        let ui = self.clone();
+        dlg.save(Some(&self.win), gio::Cancellable::NONE, move |r| {
+            if let Some(path) = r.ok().and_then(|f| f.path()) {
+                ui.create_agents_database(path);
+            }
+        });
+    }
+
+    /// Writes an empty database for AI agents, opens it and shows its code. Light key derivation: the code is long, so it is quick to open.
+    fn create_agents_database(self: &Rc<Self>, path: PathBuf) {
+        let made = kdbx::agents::create_agents_database().and_then(|(bytes, code)| {
+            kdbx::write_file_safely(&path, &bytes)?;
+            let key = CompositeKey::new(Some(&code), None)?;
+            Ok((Database::open(&bytes, &key)?, key, code))
+        });
+        match made {
+            Ok((db, key, code)) => {
+                self.show_db(path.clone(), db, key);
+                let detail = tr("Code:\n{code}\n\nGive it to the agents' program once:\nkipass-agent setup {file}\n\nThe code is not stored anywhere else: it is also the password of this database.").replace("{code}", &code).replace("{file}", &path.display().to_string());
+                let ui = self.clone();
+                self.ask(tr("Agents' database created"), &detail, &[tr("Copy code"), tr("Close")], move |i| {
+                    if i == 0 {
+                        ui.copy_value(code, true);
+                    }
+                });
+            }
+            Err(e) => self.error(&tr("Could not create the database.\n\n{error}").replace("{error}", &error_text(&e))),
+        }
     }
 
     /// Write a new empty KDBX 4 database protected by `input`, then show it.
@@ -1026,19 +1045,13 @@ impl Ui {
     fn add_group(self: &Rc<Self>) {
         let Some(parent) = self.selected_group_uuid() else { return };
         let ui = self.clone();
-        let code = self.open.borrow().as_ref().and_then(|o| o.db.agents_code().map(str::to_string));
-        let data = groupform::GroupData { name: String::new(), notes: String::new(), icon_id: 48, agents: false, code, new_code: false };
-        let copier = self.clone();
-        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.AddGroup", "Add Group"), data, move |c| { copier.copy_value(c, true); }, move |g| {
+        let data = groupform::GroupData { name: String::new(), notes: String::new(), icon_id: 48 };
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.AddGroup", "Add Group"), data, move |g| {
             let parent = parent.clone();
-            let made = Rc::new(RefCell::new(None));
-            let m = made.clone();
             ui.edit(move |db, now| {
                 let u = db.add_group(&parent, &g.name, g.icon_id, &g.notes, now)?;
-                *m.borrow_mut() = set_agents(db, &u, g.agents, g.new_code)?;
                 Ok(Some((Some(u), None)))
             });
-            ui.show_agents_code(made.take());
         });
     }
 
@@ -1051,21 +1064,15 @@ impl Ui {
         let ui = self.clone();
         let uuid = g.uuid.clone();
         let custom = g.custom_icon.clone();
-        let (agents, code) = self.open.borrow().as_ref().map_or((false, None), |o| (o.db.agents_allowed(&uuid), o.db.agents_code().map(str::to_string)));
-        let data = groupform::GroupData { name: g.name, notes: g.notes, icon_id: g.icon_id, agents, code, new_code: false };
-        let copier = self.clone();
-        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.EditGroup", "Edit Group"), data, move |c| { copier.copy_value(c, true); }, move |d| {
+        let data = groupform::GroupData { name: g.name, notes: g.notes, icon_id: g.icon_id };
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.EditGroup", "Edit Group"), data, move |d| {
             let (uuid, custom) = (uuid.clone(), custom.clone());
-            let made = Rc::new(RefCell::new(None));
-            let m = made.clone();
             ui.edit(move |db, now| {
                 // keep a custom icon unless a standard one was picked
                 let keep = if d.icon_id == g.icon_id { custom.as_deref() } else { None };
                 db.update_group(&uuid, &d.name, d.icon_id, keep, &d.notes, now)?;
-                *m.borrow_mut() = set_agents(db, &uuid, d.agents, d.new_code)?;
                 Ok(Some((Some(uuid.clone()), None)))
             });
-            ui.show_agents_code(made.take());
         });
     }
 
@@ -1078,19 +1085,6 @@ impl Ui {
                     db.delete_group(&uuid, now, &strings::plain("KPRes.RecycleBin", "Recycle Bin"))?;
                     Ok(Some((None, None)))
                 });
-            }
-        });
-    }
-
-    /// Shows a newly made agents' code and how to give it to an agent.
-    fn show_agents_code(self: &Rc<Self>, code: Option<String>) {
-        let Some(code) = code else { return };
-        let file = self.open.borrow().as_ref().map(|o| kdbx::agents::agents_path(&o.path).display().to_string()).unwrap_or_default();
-        let detail = format!("{code}\n\n{}", tr("Give it to the agents' program once:\nkipass-agent setup {file}\n\nThe settings of any group open to agents show it again.").replace("{file}", &file));
-        let ui = self.clone();
-        self.ask(tr("Agents' code"), &detail, &[tr("Copy code"), tr("Close")], move |i| {
-            if i == 0 {
-                ui.copy_value(code, true);
             }
         });
     }
@@ -1141,13 +1135,10 @@ impl Ui {
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let p = path.clone();
-            let result = gio::spawn_blocking(move || db.save_to(&key, &p).map(|()| db.write_agents_copy(&p))).await;
+            let result = gio::spawn_blocking(move || db.save_to(&key, &p)).await;
             ui.status.set_text(&strings::plain("KPRes.Ready", "Ready."));
             match result {
-                Ok(Ok(agents)) => {
-                    if let Err(e) = agents {
-                        ui.error(&tr("The database was saved, but the copy for agents could not be written.\n\n{error}").replace("{error}", &error_text(&e)));
-                    }
+                Ok(Ok(())) => {
                     if let Some(o) = ui.open.borrow_mut().as_mut() {
                         o.dirty = false;
                         o.path = path.clone();
@@ -1930,13 +1921,4 @@ fn find_group_iter(store: &gtk::TreeStore, parent: Option<&gtk::TreeIter>, id: u
             return None;
         }
     }
-}
-
-/// Opens or closes a group to agents. Makes the agents' code when a group opens and there is none
-/// yet, or when the user asked for a new one; returns a code made here, to show it.
-fn set_agents(db: &mut Database, uuid: &str, open: bool, new_code: bool) -> Result<Option<String>, kdbx::Error> {
-    if db.agents_allowed(uuid) != open {
-        db.set_agents_allowed(uuid, open)?;
-    }
-    Ok(((open && db.agents_code().is_none()) || new_code).then(|| db.new_agents_code()))
 }

@@ -3,7 +3,7 @@ name = "kipass-agent"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-description = "Read-only access for AI agents to the KiPass groups opened to them"
+description = "Read-only access for AI agents to the agents' database"
 
 [dependencies]
 kdbx = { version = "0.1.0", path = "../kdbx" }

@@ -143,6 +143,7 @@ pub fn strip(s: &str) -> String {
 /// Menu texts that the Russian translation leaves to the program (it builds them at run time).
 pub fn menu_fallback(name: &str) -> &'static str {
     match name {
+        "m_menuFileNewAgents" => tr("Create agents' data&base..."),
         "m_menuEntryCopyPassword" => tr("Copy &Password"),
         "m_menuEntryEdit" => tr("&Edit/View Entry..."),
         "m_menuEntryEditQuick" => tr("&Quick Edit"),

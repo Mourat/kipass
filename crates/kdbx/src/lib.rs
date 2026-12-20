@@ -58,7 +58,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
-pub(crate) fn b64_decode(s: &str) -> Option<Vec<u8>> {
+pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(s.trim()).ok()
 }
 

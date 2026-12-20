@@ -9,6 +9,7 @@ pub enum Item {
 pub const MENU: &[Item] = &[
     Item::Sub("m_menuFile", &[
         Item::Cmd("m_menuFileNew"),
+        Item::Cmd("m_menuFileNewAgents"),
         Item::Sub("m_menuFileOpen", &[
             Item::Cmd("m_menuFileOpenLocal"),
             Item::Cmd("m_menuFileOpenUrl"),

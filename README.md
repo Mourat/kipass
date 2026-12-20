@@ -70,25 +70,37 @@ and/or key file in the same way KeePass does.
 
 ## Access for AI agents
 
-Mark a group as "Open to AI agents" in its settings. KiPass then makes an agents' code and, on
-every save, writes `<name>.agents.kdbx` next to the database: a copy of only the marked groups,
-without history, locked with that code. Agents never get the master password or the other groups.
+AI agents get their secrets from a separate database, never from your main one. In KiPass choose
+File, "Create agents' database...". KiPass makes a small database with a long generated password,
+the agents' code, shows the code once, and opens the database. You fill it like any other
+database: copy in only the entries an agent may use. Agents never get your master password or
+your other entries. The code is the only password of this database, so it opens in a few
+milliseconds. Keep it as safe as any password, and make a new database to change it.
 
 On the machine where an agent works (a server without a screen is fine), `kipass-agent` reads that
-copy, read only. It opens the file again for every request, so a synced folder can hand over the
-newest version, and it writes every request to a journal.
+database, read only, and writes every request to a journal. Choose how it reads, in `setup`
+or with `--mode`:
+
+- `file` (default): the file is opened for every request. Nothing stays in memory, and a synced
+  folder always gives the newest version. A request takes about 3 ms.
+- `memory`: `kipass-agent serve` keeps the database open and answers through a socket that only
+  your user can use (Linux and macOS). It checks the file before each answer and reopens it if it
+  changed. A request takes about 1 ms. If the server is not running, the commands read the file.
+  `kipass-agent stop` stops it.
 
 ```bash
 cargo build --release -p kipass-agent
 # Windows and macOS builds from Linux: cargo install cargo-zigbuild, then
 # cargo zigbuild --release -p kipass-agent --target x86_64-pc-windows-gnu (or aarch64-apple-darwin)
-kipass-agent setup /path/to/name.agents.kdbx   # asks for the agents' code once
+kipass-agent setup /path/to/agents.kdbx        # asks for the agents' code (and the mode) once
+kipass-agent serve &                           # memory mode only
 kipass-agent list                              # what agents may read
 kipass-agent get "GitHub token"                # the password; or: get NAME FIELD
 kipass-agent env "OpenAI"                      # the entry's own fields as shell variables
 kipass-agent ssh "Servers/prod" -- uptime      # connect with the entry's key; the key is not shown
 kipass-agent log                               # who took what, and when
-kipass-agent mcp                               # MCP server for Claude Code, Codex and others
+kipass-agent mcp                               # MCP server for agent programs
+kipass-agent stop                              # memory mode only
 ```
 
 An SSH entry has a private key in a field named `SSH Key` or as an attached file, the server in

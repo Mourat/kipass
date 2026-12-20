@@ -128,6 +128,18 @@ pub fn create_database(name: String, password: String) -> Res<Vec<u8>> {
     safe(|| crate::create(&name, &password))
 }
 
+/// A new agents' database: its file and the code that opens it.
+#[derive(uniffi::Record)]
+pub struct AgentsDatabase {
+    pub data: Vec<u8>,
+    pub code: String,
+}
+
+#[uniffi::export]
+pub fn create_agents_database() -> Res<AgentsDatabase> {
+    safe(|| crate::create_agents().map(|(data, code)| AgentsDatabase { data, code }))
+}
+
 #[uniffi::export]
 pub fn make_key(password: String, key_file: Option<Vec<u8>>) -> Res<Vec<u8>> {
     safe(|| crate::make_key(&password, key_file.as_deref()))
