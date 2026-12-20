@@ -158,5 +158,25 @@
     "KeePass-compatible password manager for iPhone.",
     "Менеджер паролей, совместимый с KeePass, для iPhone.",
     "Gestionnaire de mots de passe compatible KeePass pour iPhone."
+  ],
+  "keep_in_menu_bar": [
+    "Keep KiPass in the menu bar when the window is closed",
+    "Оставлять KiPass в строке меню, когда окно закрыто",
+    "Garder KiPass dans la barre des menus quand la fenêtre est fermée"
+  ],
+  "open_at_login": [
+    "Open KiPass at login",
+    "Открывать KiPass при входе в систему",
+    "Ouvrir KiPass à l’ouverture de session"
+  ],
+  "open_at_login_failed": [
+    "Could not change the login item. Check System Settings, General, Login Items.",
+    "Не удалось изменить автозапуск. Проверьте Системные настройки, Основные, Объекты входа.",
+    "Impossible de modifier l’élément d’ouverture. Vérifiez Réglages Système, Général, Ouverture."
+  ],
+  "menu_show": [
+    "Show KiPass",
+    "Показать KiPass",
+    "Afficher KiPass"
   ]
 }

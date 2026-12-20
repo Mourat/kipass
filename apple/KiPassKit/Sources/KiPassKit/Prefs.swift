@@ -99,6 +99,8 @@ public enum Prefs {
     /// Touch ID and the PIN after the first unlock with the master password.
     public static var quickUnlock: Bool { get { bool("quick_unlock", true) } set { defaults.set(newValue, forKey: "quick_unlock") } }
     public static var pinDeclined: Bool { get { bool("pin_declined", false) } set { defaults.set(newValue, forKey: "pin_declined") } }
+    /// Closing the window keeps the app running with an item in the menu bar (Mac).
+    public static var menuBar: Bool { get { bool("menu_bar", true) } set { defaults.set(newValue, forKey: "menu_bar") } }
     public static var checkUpdates: Bool { get { bool("check_updates", true) } set { defaults.set(newValue, forKey: "check_updates") } }
     public static var checkedAt: Int { get { int("checked_at", 0) } set { defaults.set(newValue, forKey: "checked_at") } }
 

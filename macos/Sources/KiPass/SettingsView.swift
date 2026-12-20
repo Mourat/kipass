@@ -1,5 +1,6 @@
 import AppKit
 import KiPassKit
+import ServiceManagement
 import SwiftUI
 
 /// Settings as a grouped form, like System Settings.
@@ -19,6 +20,8 @@ struct SettingsView: View {
     @State var pinSet = false
     @State var backup = Prefs.backupFolder
     @State var checkUpdates = Prefs.checkUpdates
+    @State var menuBar = Prefs.menuBar
+    @State var atLogin = SMAppService.mainApp.status == .enabled
     @State var nested: Sheet?
     @State var confirm: Confirm?
 
@@ -38,6 +41,18 @@ struct SettingsView: View {
                         Text(L.t("theme_dark")).tag("dark")
                     }
                     .onChange(of: theme) { Prefs.theme = $0; applyTheme() }
+                }
+                Section {
+                    Toggle(L.t("keep_in_menu_bar"), isOn: $menuBar).onChange(of: menuBar) { v in
+                        Prefs.menuBar = v
+                        (NSApp.delegate as? AppDelegate)?.updateMenuBar()
+                    }
+                    Toggle(L.t("open_at_login"), isOn: $atLogin).onChange(of: atLogin) { on in
+                        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+                        catch { model.say(L.t("open_at_login_failed")) }
+                        let real = SMAppService.mainApp.status == .enabled
+                        if real != on { atLogin = real }
+                    }
                 }
                 Section(L.t("unlocking")) {
                     Toggle(L.t("lock_on_hide"), isOn: $lockOnHide).onChange(of: lockOnHide) { Prefs.lockOnHide = $0 }

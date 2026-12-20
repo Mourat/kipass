@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// When the app stopped being in front or the window went away; nil while it is in use.
     var awaySince: Date?
     var timer: Timer?
+    var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         if CommandLine.arguments.contains("--shots") {
@@ -86,7 +87,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         applyTheme()
-        showWindow()
+        // Started by the login item: stay in the menu bar and wait for the user.
+        let at = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = at?.eventID == AEEventID(kAEOpenApplication) && at?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        updateMenuBar()
+        if atLogin && Prefs.menuBar { NSApp.setActivationPolicy(.accessory) } else { showWindow() }
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] n in
+            MainActor.assumeIsolated { if (n.object as? NSWindow) === self?.window { self?.windowClosed() } }
+        }
         watchLock()
         Task { await Updater.shared.startChecking() }
     }
@@ -103,7 +111,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.unlocked { session.sheet = .settings }
     }
 
+    /// The menu bar item exists while the setting is on; Dock icon only while a window is open.
+    func updateMenuBar() {
+        if Prefs.menuBar {
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+                item.button?.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: "KiPass")
+                let menu = NSMenu()
+                for (key, action) in [("menu_show", #selector(showFromMenu)), ("lock", #selector(lockFromMenu))] {
+                    let i = NSMenuItem(title: L.t(key), action: action, keyEquivalent: "")
+                    i.target = self
+                    menu.addItem(i)
+                }
+                menu.addItem(.separator())
+                let quit = NSMenuItem(title: L.t("menu_quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+                menu.addItem(quit)
+                item.menu = menu
+                statusItem = item
+            }
+        } else {
+            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+            statusItem = nil
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    @objc func showFromMenu() { showWindow() }
+    @objc func lockFromMenu() { model.lock() }
+
+    func windowClosed() {
+        // The window is gone, so the app has left: the lock timers count from now.
+        if Prefs.menuBar { NSApp.setActivationPolicy(.accessory) }
+    }
+
     func showWindow() {
+        NSApp.setActivationPolicy(.regular)
         if window == nil {
             let w = makeWindow(model: model, session: session)
             w.setFrameAutosaveName("main")
