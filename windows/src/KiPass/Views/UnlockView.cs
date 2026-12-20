@@ -11,7 +11,7 @@ namespace KiPass.Views;
 internal sealed class UnlockView : Grid
 {
     readonly AppModel model = AppModel.I;
-    readonly StackPanel body = new() { Spacing = 12, MaxWidth = 520, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(24) };
+    readonly StackPanel body = new() { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(24) };
     readonly PasswordBox password = new() { PlaceholderText = L.T("master_password"), PasswordRevealMode = PasswordRevealMode.Peek };
     readonly PasswordBox pin = new() { PlaceholderText = L.T("pin_enter"), PasswordRevealMode = PasswordRevealMode.Hidden };
     readonly TextBlock error = Ui.Xaml<TextBlock>("TextBlock Foreground='{ThemeResource SystemFillColorCriticalBrush}' TextWrapping='Wrap'");
@@ -20,6 +20,8 @@ internal sealed class UnlockView : Grid
 
     public UnlockView()
     {
+        // An explicit width: Stretch with MaxWidth inside the ScrollViewer does not centre the form.
+        SizeChanged += (_, e) => body.Width = Math.Min(520, Math.Max(240, e.NewSize.Width));
         Children.Add(new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         password.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) OpenWithPassword(); };
         password.PasswordChanged += (_, _) => model.Touch();
@@ -65,7 +67,13 @@ internal sealed class UnlockView : Grid
         body.Children.Add(password);
         body.Children.Add(error);
         var open = Ui.Button(L.T("open"), OpenWithPassword, true);
-        body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { open, busy } });
+        var openRow = new Grid { ColumnSpacing = 12 };
+        openRow.ColumnDefinitions.Add(new ColumnDefinition());
+        openRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        openRow.Children.Add(Wide(open));
+        Grid.SetColumn(busy, 1);
+        openRow.Children.Add(busy);
+        body.Children.Add(openRow);
         if (stored && QuickUnlock.HelloSet) body.Children.Add(Wide(Ui.Button(L.T("unlock_hello"), () => _ = OpenWithHello())));
         else if (stored && QuickUnlock.PinSet) body.Children.Add(Wide(Ui.Button(L.T("use_pin"), () => { usePassword = false; Build(); })));
         body.Children.Add(Wide(Ui.Button(L.T("new_database"), CreateNew)));
