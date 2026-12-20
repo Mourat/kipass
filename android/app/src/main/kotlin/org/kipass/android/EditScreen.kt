@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +106,7 @@ fun EditScreen(model: AppModel, edit: Edit) {
         mutableStateListOf(*(standard + start.filter { it.key !in STANDARD }).map { Line(it.key, it.value, it.secret) }.toTypedArray())
     }
     var icon by remember(edit) { mutableStateOf(edit.entry?.icon ?: IconRef(0, null)) }
+    var picked by remember(edit) { mutableStateOf(false) }
     var expiry by remember(edit) { mutableStateOf(details?.expiry) }
     val files = remember(edit) { mutableStateListOf(*details?.attachments.orEmpty().map { it to null as ByteArray? }.toTypedArray()) }
     val result = {
@@ -240,7 +242,10 @@ fun EditScreen(model: AppModel, edit: Edit) {
         title = { Text(stringResource(R.string.discard_changes)) },
     )
     if (generating) GeneratorSheet(model, { typed(line("Password"), it) }) { generating = false }
-    if (choosingIcon) IconPicker(icon, { choosingIcon = false }) { icon = it }
+    val title = line("Title").value + " " + line("URL").value
+    // A new entry's icon follows the title until the user picks one.
+    if (edit.entry == null && !picked) LaunchedEffect(title) { icon = IconRef(0, null, suggestedIcons(title).firstOrNull()) }
+    if (choosingIcon) IconPicker(icon, title, { choosingIcon = false }) { icon = it; picked = true }
     if (choosingDate) {
         val state = rememberDatePickerState((expiry ?: now()) * 1000)
         DatePickerDialog(

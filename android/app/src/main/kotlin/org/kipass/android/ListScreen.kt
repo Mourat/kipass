@@ -216,7 +216,10 @@ private fun GroupDialog(model: AppModel, g: Group?, close: () -> Unit) {
     val start = g?.icon ?: IconRef(48, null)
     var icon by remember { mutableStateOf(start) }
     var choosing by remember { mutableStateOf(false) }
-    if (choosing) IconPicker(icon, { choosing = false }) { icon = it }
+    var picked by remember { mutableStateOf(false) }
+    // A new category's icon follows the name until the user picks one.
+    if (g == null && !picked) LaunchedEffect(name) { icon = IconRef(48, null, suggestedIcons(name).firstOrNull()) }
+    if (choosing) IconPicker(icon, name, { choosing = false }) { icon = it; picked = true }
     if (deleting && g != null) AlertDialog(
         close,
         { TextButton({ close(); model.deleteGroup(g) }) { Text(stringResource(R.string.delete)) } },

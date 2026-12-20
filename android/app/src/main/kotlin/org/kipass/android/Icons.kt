@@ -139,6 +139,9 @@ internal val kipassIcons = listOf(
     "star" to R.drawable.star,
 )
 
+/** Names of KiPass icons that fit [text], best first. */
+fun suggestedIcons(text: String): List<String> = if (text.isBlank()) emptyList() else Native.suggestIcons(text).orEmpty().lines().filter { it.isNotEmpty() }
+
 private fun ownIcon(name: String?) = kipassIcons.find { it.first == name }?.second
 
 /** JSON for the core: the icon [ref], with the picture KeePass shows when it is one of the KiPass set. */
@@ -154,14 +157,19 @@ fun iconJson(context: Context, ref: IconRef): JSONObject {
 /** Picks an icon: the KiPass set first, then the standard icons of KeePass. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun IconPicker(current: IconRef, close: () -> Unit, pick: (IconRef) -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+fun IconPicker(current: IconRef, title: String, close: () -> Unit, pick: (IconRef) -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     val off = Tint(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface)
     @Composable
     fun Choice(ref: IconRef, chosen: Boolean, label: String?) = Box(
         Modifier.padding(6.dp).clip(CircleShape).semantics { if (label != null) contentDescription = label }.clickable { pick(ref); close() },
         contentAlignment = Alignment.Center,
     ) { IconBadge(ref, 52.dp, if (chosen) tint("") else off) }
+    val suggested = remember(title) { suggestedIcons(title) }
     LazyVerticalGrid(GridCells.Adaptive(64.dp), contentPadding = PaddingValues(12.dp)) {
+        if (suggested.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { Text(stringResource(R.string.icons_suggested), Modifier.padding(8.dp), style = MaterialTheme.typography.titleMedium) }
+            items(suggested.size) { i -> Choice(IconRef(current.id, null, suggested[i]), current.own == suggested[i], suggested[i].replace('_', ' ')) }
+        }
         item(span = { GridItemSpan(maxLineSpan) }) { Text(stringResource(R.string.icons_by_meaning), Modifier.padding(8.dp), style = MaterialTheme.typography.titleMedium) }
         items(kipassIcons.size) { i ->
             val name = kipassIcons[i].first
