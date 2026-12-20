@@ -215,4 +215,15 @@
     <string name="icons_keepass">KeePass icons</string>
     <string name="saving">Saving…</string>
     <string name="about">About</string>
+    <string name="create_agents">Create agents\' database</string>
+    <string name="agents_file">agents.kdbx</string>
+    <string name="agents_created">Agents\' database created</string>
+    <string name="agents_code">Code</string>
+    <string name="agents_give">Give it to the agents\' program once:</string>
+    <string name="agents_note">The code is not stored anywhere else: it is also the password of this database.</string>
+    <string name="copy_code">Copy code</string>
+    <string name="close">Close</string>
+    <string name="for_agents">for agents</string>
+    <string name="open_another_database">Open another database</string>
+    <string name="databases">Databases</string>
 </resources>

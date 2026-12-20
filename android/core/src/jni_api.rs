@@ -1,24 +1,37 @@
-//! Functions of the Kotlin object `org.kipass.android.Native`. One database is open at a time.
+//! Functions of the Kotlin object `org.kipass.android.Native`. Several databases can be open, each in its own slot;
+//! the functions without a slot work on the selected one.
 
 use crate::Vault;
-use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jbyteArray, jlong, jstring};
+use jni::objects::{JByteArray, JClass, JObject, JString};
+use jni::sys::{jboolean, jbyteArray, jint, jlong, jobjectArray, jstring};
 use jni::JNIEnv;
 use kdbx::Error;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
-static OPEN: Mutex<Option<Vault>> = Mutex::new(None);
+struct Open {
+    vaults: BTreeMap<jint, Vault>,
+    selected: jint,
+}
 
-fn open_vault() -> MutexGuard<'static, Option<Vault>> {
+impl Open {
+    fn as_ref(&self) -> Option<&Vault> {
+        self.vaults.get(&self.selected)
+    }
+}
+
+static OPEN: Mutex<Open> = Mutex::new(Open { vaults: BTreeMap::new(), selected: 0 });
+
+fn open_vault() -> MutexGuard<'static, Open> {
     OPEN.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// Returns null on success, otherwise what went wrong: WRONG_KEY, UNSUPPORTED or DAMAGED.
 #[no_mangle]
-pub extern "system" fn Java_org_kipass_android_Native_open(env: JNIEnv, _: JClass, data: JByteArray, password: JByteArray, key_file: JByteArray) -> jstring {
+pub extern "system" fn Java_org_kipass_android_Native_open(env: JNIEnv, _: JClass, slot: jint, data: JByteArray, password: JByteArray, key_file: JByteArray) -> jstring {
     let (data, password, key_file) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &password), bytes(&env, &key_file));
-    keep(&env, || {
+    keep(&env, slot, || {
         let password = password.map(|p| String::from_utf8(p).map_err(|_| Error::WrongKey)).transpose()?;
         Vault::open(&data, password.as_deref(), key_file.as_deref())
     })
@@ -26,21 +39,27 @@ pub extern "system" fn Java_org_kipass_android_Native_open(env: JNIEnv, _: JClas
 
 /// The same with a key that `key` gave earlier.
 #[no_mangle]
-pub extern "system" fn Java_org_kipass_android_Native_openSaved(env: JNIEnv, _: JClass, data: JByteArray, key: JByteArray) -> jstring {
+pub extern "system" fn Java_org_kipass_android_Native_openSaved(env: JNIEnv, _: JClass, slot: jint, data: JByteArray, key: JByteArray) -> jstring {
     let (data, key) = (bytes(&env, &data).unwrap_or_default(), bytes(&env, &key).unwrap_or_default());
-    keep(&env, || Vault::open_saved(&data, &key))
+    keep(&env, slot, || Vault::open_saved(&data, &key))
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_kipass_android_Native_key(env: JNIEnv, _: JClass) -> jbyteArray {
-    byte_array(&env, open_vault().as_ref().map(|v| v.key()))
+pub extern "system" fn Java_org_kipass_android_Native_key(env: JNIEnv, _: JClass, slot: jint) -> jbyteArray {
+    byte_array(&env, open_vault().vaults.get(&slot).map(|v| v.key()))
 }
 
-fn keep(env: &JNIEnv, open: impl FnOnce() -> Result<Vault, Error>) -> jstring {
+/// The database that the functions without a slot work on.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_select(_: JNIEnv, _: JClass, slot: jint) {
+    open_vault().selected = slot;
+}
+
+fn keep(env: &JNIEnv, slot: jint, open: impl FnOnce() -> Result<Vault, Error>) -> jstring {
     // A damaged file must not take the whole app down.
     let error = match catch_unwind(AssertUnwindSafe(open)) {
         Ok(Ok(v)) => {
-            *open_vault() = Some(v);
+            open_vault().vaults.insert(slot, v);
             return std::ptr::null_mut();
         }
         Ok(Err(Error::WrongKey)) => "WRONG_KEY",
@@ -52,12 +71,18 @@ fn keep(env: &JNIEnv, open: impl FnOnce() -> Result<Vault, Error>) -> jstring {
 
 #[no_mangle]
 pub extern "system" fn Java_org_kipass_android_Native_close(_: JNIEnv, _: JClass) {
-    *open_vault() = None;
+    open_vault().vaults.clear();
+}
+
+/// Closes the database in one slot.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_release(_: JNIEnv, _: JClass, slot: jint) {
+    open_vault().vaults.remove(&slot);
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_kipass_android_Native_tree(env: JNIEnv, _: JClass) -> jstring {
-    string(&env, open_vault().as_ref().map(|v| v.tree().to_string()).as_deref())
+pub extern "system" fn Java_org_kipass_android_Native_tree(env: JNIEnv, _: JClass, slot: jint) -> jstring {
+    string(&env, open_vault().vaults.get(&slot).map(|v| v.tree().to_string()).as_deref())
 }
 
 /// Entry ids, one per line.
@@ -223,6 +248,20 @@ pub extern "system" fn Java_org_kipass_android_Native_history(mut env: JNIEnv, _
     let id = arg(&mut env, &id);
     let json = open_vault().as_ref().map(|v| v.history(&id).to_string());
     string(&env, json.as_deref())
+}
+
+/// A new agents' database: an array of the file and the code that opens it (UTF-8); null on failure.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_createAgents(mut env: JNIEnv, _: JClass) -> jobjectArray {
+    let Some((data, code)) = safe(crate::create_agents) else { return std::ptr::null_mut() };
+    let Ok(list) = env.new_object_array(2, "[B", JObject::null()) else { return std::ptr::null_mut() };
+    for (i, part) in [data, code.into_bytes()].iter().enumerate() {
+        let Ok(a) = env.byte_array_from_slice(part) else { return std::ptr::null_mut() };
+        if env.set_object_array_element(&list, i as i32, a).is_err() {
+            return std::ptr::null_mut();
+        }
+    }
+    list.into_raw()
 }
 
 /// A failed or panicking change gives None; a panic must not cross into Java.

@@ -1,19 +1,25 @@
 package org.kipass.android
 
-/** The Rust library (folder `core`). It holds the one open database in native memory. */
+/**
+ * The Rust library (folder `core`). It holds the open databases in native memory, one slot each. Functions that
+ * name no slot work on the selected one ([select]).
+ */
 object Native {
     init {
         System.loadLibrary("kipass_core")
     }
 
-    /** Null on success, otherwise WRONG_KEY, UNSUPPORTED or DAMAGED. Slow by design: the key derivation. */
-    external fun open(data: ByteArray, password: ByteArray?, keyFile: ByteArray?): String?
+    /** Opens [data] in [slot]. Null on success, otherwise WRONG_KEY, UNSUPPORTED or DAMAGED. Slow by design: the key derivation. */
+    external fun open(slot: Int, data: ByteArray, password: ByteArray?, keyFile: ByteArray?): String?
 
     /** The same with a key from [key]. */
-    external fun openSaved(data: ByteArray, key: ByteArray): String?
+    external fun openSaved(slot: Int, data: ByteArray, key: ByteArray): String?
 
-    /** The key of the open database, as secret as the master password. */
-    external fun key(): ByteArray?
+    /** The key of the database in [slot], as secret as the master password. */
+    external fun key(slot: Int): ByteArray?
+
+    /** The database in [slot] is the one the functions below work on. */
+    external fun select(slot: Int)
 
     /** The file [data] with the entry in the group [home] and also in [others], ids one per line; null when that is not possible. */
     external fun setGroups(data: ByteArray, key: ByteArray, entry: String, home: String, others: String, now: Long): ByteArray?
@@ -44,6 +50,8 @@ object Native {
     external fun makeKey(password: String, keyFile: ByteArray?): ByteArray?
     /** The file encrypted with [newKey]. */
     external fun changeKey(data: ByteArray, key: ByteArray, newKey: ByteArray, now: Long): ByteArray?
+    /** A new agents' database: its file and the code (UTF-8) that opens it. */
+    external fun createAgents(): Array<ByteArray>?
     /** A new empty database file. */
     external fun create(name: String, password: String): ByteArray?
     external fun duplicate(data: ByteArray, key: ByteArray, id: String, suffix: String, now: Long): ByteArray?
@@ -53,8 +61,12 @@ object Native {
     external fun restore(data: ByteArray, key: ByteArray, id: String, index: Long, now: Long): ByteArray?
     /** Older versions of an entry as JSON, newest first. */
     external fun history(id: String): String?
+    /** Closes all databases. */
     external fun close()
-    external fun tree(): String?
+
+    /** Closes the database in [slot]. */
+    external fun release(slot: Int)
+    external fun tree(slot: Int): String?
     external fun search(text: String, now: Long): String?
     external fun entry(id: String): String?
     external fun value(id: String, key: String): String?

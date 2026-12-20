@@ -11,7 +11,7 @@ import android.os.Bundle
 val Context.model get() = (applicationContext as App).model
 
 class App : Application() {
-    /** One for the main screen and the autofill screen: there is one open database. */
+    /** One for the main screen and the autofill screen: they share the open databases. */
     lateinit var model: AppModel
         private set
 

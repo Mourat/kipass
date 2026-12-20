@@ -71,7 +71,7 @@ private fun PinScreen(model: AppModel) {
         if (model.fingerprintSet) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ask() }
     }
     PinPad(
-        title = model.databaseName.orEmpty(),
+        title = model.dbs.joinToString(", ") { it.name },
         text = model.error?.let { stringResource(it, model.unlocker.attemptsLeft) } ?: stringResource(R.string.pin_enter),
         isError = model.error != null,
         failure = model.error,

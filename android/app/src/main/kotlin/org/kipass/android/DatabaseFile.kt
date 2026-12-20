@@ -11,11 +11,12 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import java.io.File
 
-/** The database file the user chose in the system picker, and its last good copy on the phone. */
-class DatabaseFile(private val context: Context) {
-    private val prefs = context.getSharedPreferences("database", Context.MODE_PRIVATE)
+/** A database file the user chose in the system picker, and its last good copy on the phone. The first one keeps the names of the single-database versions. */
+class DatabaseFile(private val context: Context, id: Int = FIRST_DATABASE) {
+    private val suffix = if (id == FIRST_DATABASE) "" else "-$id"
+    private val prefs = context.getSharedPreferences("database$suffix", Context.MODE_PRIVATE)
     private val resolver: ContentResolver = context.contentResolver
-    private val copy = File(context.noBackupFilesDir, "database.kdbx")
+    private val copy = File(context.noBackupFilesDir, "database$suffix.kdbx")
 
     val chosen get() = prefs.contains("uri")
     val uri get() = prefs.getString("uri", null)?.toUri()

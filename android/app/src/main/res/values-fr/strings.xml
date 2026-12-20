@@ -214,4 +214,15 @@
     <string name="icons_keepass">Icônes KeePass</string>
     <string name="saving">Enregistrement…</string>
     <string name="about">À propos</string>
+    <string name="create_agents">Créer une base pour les agents</string>
+    <string name="agents_file">agents.kdbx</string>
+    <string name="agents_created">Base des agents créée</string>
+    <string name="agents_code">Code</string>
+    <string name="agents_give">Donnez-le une fois au programme des agents :</string>
+    <string name="agents_note">Le code n\'est conservé nulle part ailleurs : c\'est aussi le mot de passe de cette base.</string>
+    <string name="copy_code">Copier le code</string>
+    <string name="close">Fermer</string>
+    <string name="for_agents">pour les agents</string>
+    <string name="open_another_database">Ouvrir une autre base</string>
+    <string name="databases">Bases</string>
 </resources>

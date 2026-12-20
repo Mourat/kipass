@@ -17,6 +17,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -83,8 +90,32 @@ class MainActivity : ComponentActivity() {
                             text = { Text(stringResource(R.string.allow_writing_text, model.databaseName.orEmpty())) },
                         )
                     }
+                    model.agentsCreated?.let { (code, file) -> AgentsDialog(code, file) { model.agentsCreated = null } }
                 }
             }
         }
     }
+}
+
+/** The code is also the password of the new database and is shown only here. */
+@Composable
+private fun AgentsDialog(code: String, file: String, close: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        close,
+        { TextButton({ copySecret(context, code) }) { Text(stringResource(R.string.copy_code)) } },
+        dismissButton = { TextButton(close) { Text(stringResource(R.string.close)) } },
+        title = { Text(stringResource(R.string.agents_created)) },
+        text = {
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.agents_code), style = MaterialTheme.typography.labelLarge)
+                    Text(code, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                    Text(stringResource(R.string.agents_give))
+                    Text("kipass-agent setup $file", fontFamily = FontFamily.Monospace)
+                    Text(stringResource(R.string.agents_note))
+                }
+            }
+        },
+    )
 }

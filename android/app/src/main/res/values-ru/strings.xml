@@ -214,4 +214,15 @@
     <string name="icons_keepass">Значки KeePass</string>
     <string name="saving">Сохраняется…</string>
     <string name="about">О программе</string>
+    <string name="create_agents">Создать базу для агентов</string>
+    <string name="agents_file">агенты.kdbx</string>
+    <string name="agents_created">База для агентов создана</string>
+    <string name="agents_code">Код</string>
+    <string name="agents_give">Один раз передайте его программе для агентов:</string>
+    <string name="agents_note">Код нигде больше не хранится: это же пароль этой базы.</string>
+    <string name="copy_code">Копировать код</string>
+    <string name="close">Закрыть</string>
+    <string name="for_agents">для агентов</string>
+    <string name="open_another_database">Открыть другую базу</string>
+    <string name="databases">Базы</string>
 </resources>

@@ -8,7 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -60,6 +65,8 @@ fun UnlockScreen(model: AppModel) {
         newBase = null
         if (uri != null) model.create(uri, n, p)
     }
+    val createAgentsFile = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { it?.let(model::createAgents) }
+    val agentsFile = stringResource(R.string.agents_file)
     if (creating) NewPasswordDialog(model, R.string.new_database, R.string.new_database_text, true, { creating = false }) { n, p ->
         newBase = n to p
         createFile.launch("$n.kdbx")
@@ -84,13 +91,15 @@ fun UnlockScreen(model: AppModel) {
             Spacer(Modifier.height(8.dp))
             Button({ pickDatabase.launch(any) }, Modifier.height(56.dp)) { Text(stringResource(R.string.choose_database)) }
             TextButton({ creating = true }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.new_database)) }
+            TextButton({ createAgentsFile.launch(agentsFile) }) { Text(stringResource(R.string.create_agents)) }
             return@Column
         }
 
-        var password by remember(name) { mutableStateOf("") }
+        var password by remember(model.current?.id) { mutableStateOf("") }
         var visible by remember { mutableStateOf(false) }
         val focus = remember { FocusRequester() }
         val open = { model.open(password) }
+        if (model.dbs.size > 1) DatabaseChoice(model)
         Spacer(Modifier.height(28.dp))
         OutlinedTextField(
             password,
@@ -115,7 +124,7 @@ fun UnlockScreen(model: AppModel) {
                 }
             },
         )
-        LaunchedEffect(name) { focus.requestFocus() }
+        LaunchedEffect(model.current?.id) { focus.requestFocus() }
 
         val keyFile = model.keyFileName
         if (keyFile == null) {
@@ -145,5 +154,31 @@ fun UnlockScreen(model: AppModel) {
         }
         TextButton({ pickDatabase.launch(any) }, enabled = !model.busy) { Text(stringResource(R.string.other_database)) }
         TextButton({ creating = true }, enabled = !model.busy) { Text(stringResource(R.string.new_database)) }
+        TextButton({ createAgentsFile.launch(agentsFile) }, enabled = !model.busy) { Text(stringResource(R.string.create_agents)) }
+        // Another database is open: back to it.
+        model.openDbs.firstOrNull()?.let { open ->
+            BackHandler { model.select(open) }
+            TextButton({ model.select(open) }) { Text(stringResource(R.string.cancel)) }
+        }
+    }
+}
+
+/** "name" or "name (for agents)". */
+@Composable
+fun Db.label() = if (agents) "${name} (${stringResource(R.string.for_agents)})" else name
+
+/** The databases to choose from; the one that waits for its password is marked. */
+@Composable
+private fun DatabaseChoice(model: AppModel) {
+    Column(Modifier.padding(top = 20.dp).fillMaxWidth().widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        model.dbs.forEachIndexed { i, db ->
+            val chosen = db === model.current
+            Surface(Modifier.fillMaxWidth(), shape = lineShape(i, model.dbs.size), color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceBright) {
+                Row(Modifier.clickable(enabled = !model.busy) { model.select(db) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(db.label(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (db.root != null) Icon(painterResource(R.drawable.lock_open), null, Modifier.size(20.dp))
+                }
+            }
+        }
     }
 }

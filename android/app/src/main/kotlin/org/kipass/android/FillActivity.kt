@@ -55,24 +55,26 @@ class FillActivity : ComponentActivity() {
     @Composable
     private fun Choose(root: Group, form: Form, target: String?) {
         val linked = remember(root) { target?.let(model.links::entries).orEmpty() }
-        val fitting = remember(root) {
-            root.allEntries().filter { it.id in linked || if (form.site == null) fitsApp(it.url, form.app) else fitsSite(it.url, form.site) }
+        // All open databases are searched; [owner] tells which one an entry is from.
+        val owner = remember(model.openDbs.map { it.root }) { model.openDbs.flatMap { db -> db.root!!.allEntries().map { it to db } }.toMap() }
+        val fitting = remember(owner) {
+            owner.keys.filter { it.id in linked || if (form.site == null) fitsApp(it.url, form.app) else fitsSite(it.url, form.site) }
         }
         // Without a question only for exactly this site, or after the user agreed once. A subdomain
         // can belong to somebody else, and an app with the right name can be a fake.
         fun sure(e: Entry) = form.trusted && (e.id in linked || (form.site != null && e in fitting && hostOf(e.url) == form.site))
         if (fitting.size == 1 && sure(fitting[0])) {
-            LaunchedEffect(Unit) { fill(form, fitting[0]) }
+            LaunchedEffect(Unit) { fill(form, fitting[0], owner[fitting[0]]) }
             return
         }
         val name = appLabel(form.app)
         val place = if (form.site == null) name else if (form.isBrowser) (if (form.insecure) "http://" else "") + form.site else "${form.site} ($name)"
         var asked by remember { mutableStateOf<Entry?>(null) }
-        ListScreen(model, root, Picker(place, fitting) { if (sure(it)) fill(form, it) else asked = it })
+        ListScreen(model, root, Picker(place, fitting) { if (sure(it)) fill(form, it, owner[it]) else asked = it })
         asked?.let { e ->
             AlertDialog(
                 { asked = null },
-                { TextButton({ if (target != null) model.links.add(target, e.id); fill(form, e) }) { Text(stringResource(R.string.fill)) } },
+                { TextButton({ if (target != null) model.links.add(target, e.id); fill(form, e, owner[e]) }) { Text(stringResource(R.string.fill)) } },
                 dismissButton = { TextButton({ asked = null }) { Text(stringResource(R.string.cancel)) } },
                 title = { Text(stringResource(R.string.fill_question, e.title.ifEmpty { stringResource(R.string.no_title) })) },
                 text = { Text(stringResource(R.string.fill_warning, place, hostOf(e.url) ?: stringResource(R.string.fill_no_address))) },
@@ -81,7 +83,8 @@ class FillActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION") // The newer builders need Android 13.
-    private fun fill(form: Form, entry: Entry) {
+    private fun fill(form: Form, entry: Entry, from: Db?) {
+        from?.let(model::select)
         val dataset = Dataset.Builder(RemoteViews(packageName, R.layout.autofill_line))
         val password = Native.value(entry.id, "Password").orEmpty()
         form.user?.let { dataset.setValue(it, AutofillValue.forText(entry.user)) }

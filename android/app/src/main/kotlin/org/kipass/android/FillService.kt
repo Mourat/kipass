@@ -23,7 +23,7 @@ class FillService : AutofillService() {
     @Suppress("DEPRECATION") // The newer builders need Android 13.
     override fun onFillRequest(request: FillRequest, cancellation: CancellationSignal, callback: FillCallback) {
         val form = readForm(request.fillContexts.last().structure)
-        if (form == null || form.app == packageName || model.databaseName == null) return callback.onSuccess(null)
+        if (form == null || form.app == packageName || model.dbs.isEmpty()) return callback.onSuccess(null)
         val intent = Intent(this, FillActivity::class.java)
             .putExtra("app", form.app).putExtra("site", form.site).putExtra("insecure", form.insecure)
             .putExtra("user", form.user).putExtra("password", form.password)

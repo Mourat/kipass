@@ -30,6 +30,12 @@ class Settings(context: Context) {
     /** The user does not want a PIN; do not ask after every unlock. */
     var pinDeclined by saved(false)
 
+    /** The known databases (see [DatabaseList]); empty until the first one is chosen. */
+    var databases by saved("")
+
+    /** Id of the database that was on screen last. */
+    var lastDatabase by saved(0)
+
     private fun <T : Any> saved(default: T) = Saved(prefs, default)
 
     private class Saved<T : Any>(val prefs: SharedPreferences, val default: T) : ReadWriteProperty<Settings, T> {

@@ -1,6 +1,8 @@
 package org.kipass.android
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import android.widget.Toast
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -104,7 +106,7 @@ fun ListScreen(model: AppModel, root: Group, picker: Picker? = null) {
     ModalNavigationDrawer(
         drawerState = menu,
         drawerContent = {
-            GroupMenu(model.databaseName.orEmpty(), root, group, special, picker == null, { naming = root; scope.launch { menu.close() } }) { g, view ->
+            GroupMenu(model, root, group, special, picker == null, { naming = root; scope.launch { menu.close() } }, { scope.launch { menu.close() } }) { g, view ->
                 model.group = g
                 model.special = view
                 model.query = ""
@@ -295,11 +297,14 @@ private fun LazyListScope.codeLines(list: List<Entry>, open: (Entry) -> Unit) = 
 
 /** The tree of groups, all levels open; also the one-time codes and a new group when [full]. */
 @Composable
-private fun GroupMenu(title: String, root: Group, chosen: Group?, special: Special?, full: Boolean, newGroup: () -> Unit, choose: (Group?, Special?) -> Unit) = ModalDrawerSheet {
+private fun GroupMenu(model: AppModel, root: Group, chosen: Group?, special: Special?, full: Boolean, newGroup: () -> Unit, close: () -> Unit, choose: (Group?, Special?) -> Unit) = ModalDrawerSheet {
     val lines = remember(root) { root.groups.flatMap { it.lines() } }
     val expired = remember(root) { root.sorted.count { it.expiry != null && it.expiry < now() } }
     LazyColumn(contentPadding = PaddingValues(12.dp)) {
-        item { Text(title, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        item {
+            if (full) DatabaseSwitch(model, close)
+            else Text(model.databaseName.orEmpty(), Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         item { MenuLine(IconRef(57, null), stringResource(R.string.all_entries), root.sorted.size, 0, chosen == null && special == null) { choose(null, null) } }
         if (full) {
             item { MenuLine(IconRef(39, null), stringResource(Special.CODES.title), root.sorted.count { it.totp }, 0, special == Special.CODES) { choose(null, Special.CODES) } }
@@ -316,6 +321,35 @@ private fun GroupMenu(title: String, root: Group, chosen: Group?, special: Speci
             }
         }
         items(lines, { (g, _) -> g.id }) { (g, depth) -> MenuLine(g.icon, g.name, g.sorted.size, depth, g == chosen && special == null) { choose(g, null) } }
+    }
+}
+
+/** The name of the open database; a tap lists the known ones to switch to, and offers another file. */
+@Composable
+private fun DatabaseSwitch(model: AppModel, close: () -> Unit) {
+    var listed by remember { mutableStateOf(false) }
+    val activity = LocalActivity.current
+    Column {
+        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { listed = !listed }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(model.databaseName.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(painterResource(R.drawable.expand_more), stringResource(R.string.databases), Modifier.rotate(if (listed) 180f else 0f))
+        }
+        if (listed) {
+            model.dbs.forEach { db ->
+                NavigationDrawerItem(
+                    label = { Text(db.label(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    selected = db === model.current,
+                    onClick = { model.select(db); close() },
+                    badge = if (db.root != null) ({ Icon(painterResource(R.drawable.lock_open), null, Modifier.size(18.dp)) }) else null,
+                )
+            }
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.open_another_database)) },
+                selected = false,
+                onClick = { close(); (activity as? MainActivity)?.pickDatabase?.launch(arrayOf("*/*")) },
+                icon = { Icon(painterResource(R.drawable.add), null) },
+            )
+        }
     }
 }
 
