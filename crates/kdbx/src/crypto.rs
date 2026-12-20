@@ -5,6 +5,7 @@ use aes::cipher::{block_padding::Pkcs7, BlockCipherEncrypt, BlockModeDecrypt, Bl
 use aes::Aes256;
 use hmac::{Hmac, KeyInit as HmacKeyInit, Mac};
 use sha2::{Digest, Sha256, Sha512};
+#[cfg(not(windows))]
 use std::io::Read;
 
 pub fn sha256(parts: &[&[u8]]) -> [u8; 32] {
@@ -39,12 +40,28 @@ pub fn hmac_sha256_verify(key: &[u8], parts: &[&[u8]], tag: &[u8]) -> bool {
     hmac_sha256_mac(key, parts).verify_slice(tag).is_ok()
 }
 
-/// Cryptographically secure random bytes from the kernel (this program targets Linux only).
+/// Cryptographically secure random bytes from the kernel.
+#[cfg(not(windows))]
 pub fn random(n: usize) -> Vec<u8> {
     let mut buf = vec![0u8; n];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut buf))
         .expect("cannot read /dev/urandom");
+    buf
+}
+
+/// Cryptographically secure random bytes from the kernel (RtlGenRandom: Windows has no /dev/urandom).
+#[cfg(windows)]
+pub fn random(n: usize) -> Vec<u8> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        #[link_name = "SystemFunction036"]
+        fn rtl_gen_random(buffer: *mut u8, length: u32) -> u8;
+    }
+    let mut buf = vec![0u8; n];
+    // SAFETY: the buffer is valid for `n` bytes; the call only writes into it.
+    let ok = n == 0 || unsafe { rtl_gen_random(buf.as_mut_ptr(), n as u32) } != 0;
+    assert!(ok, "cannot get random bytes from Windows");
     buf
 }
 
