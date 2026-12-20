@@ -1,3 +1,6 @@
 target/
 *.kdbx.bak
 *.kdbx.tmp
+windows/native/
+windows/**/bin/
+windows/**/obj/

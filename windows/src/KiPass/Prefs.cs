@@ -1,0 +1,70 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace KiPass;
+
+/// Settings of the app, in `%LOCALAPPDATA%\KiPass\settings.json`. The database itself is never copied here.
+internal static class Prefs
+{
+    public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiPass");
+    static string FilePath => Path.Combine(Dir, "settings.json");
+    static JsonObject Data = Load();
+
+    static JsonObject Load()
+    {
+        try { return JsonNode.Parse(File.ReadAllText(FilePath)) as JsonObject ?? []; }
+        catch { return []; }
+    }
+
+    /// Tests keep their settings in a folder of their own.
+    public static void UseDir(string dir)
+    {
+        Dir = dir;
+        Data = Load();
+    }
+
+    static T Get<T>(string key, T fallback) => Data[key] is { } v ? v.GetValue<T>() : fallback;
+
+    // JsonNode values, not JsonValue.Create<T>: reflection-based JSON may be off.
+    static void Set(string key, JsonNode value)
+    {
+        Data[key] = value;
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(FilePath, Data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// The database that opens at start.
+    public static string DbPath { get => Get("db", ""); set => Set("db", JsonValue.Create(value)); }
+    public static string KeyFile { get => Get("key_file", ""); set => Set("key_file", JsonValue.Create(value)); }
+
+    /// Databases opened before, newest first.
+    public static List<string> Recent
+    {
+        get => Data["recent"] is JsonArray a ? a.Select(x => x!.GetValue<string>()).ToList() : [];
+        set => Set("recent", new JsonArray(value.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()));
+    }
+
+    public static void Remember(string path) => Recent = new[] { path }.Concat(Recent.Where(p => !p.Equals(path, StringComparison.OrdinalIgnoreCase))).Take(8).ToList();
+
+    /// "system" (default), "light" or "dark".
+    public static string Theme { get => Get("theme", "system"); set => Set("theme", JsonValue.Create(value)); }
+
+    /// Seconds after minimising the window; 0 means at once.
+    public static int LockDelay { get => Get("lock_delay", 60); set => Set("lock_delay", JsonValue.Create(value)); }
+
+    /// Seconds without a key or mouse move while the window is open; 0 means never.
+    public static int LockIdle { get => Get("lock_idle", 300); set => Set("lock_idle", JsonValue.Create(value)); }
+    public static bool LockOnMinimize { get => Get("lock_on_minimize", true); set => Set("lock_on_minimize", JsonValue.Create(value)); }
+
+    /// Windows Hello and the PIN after the first unlock with the master password.
+    public static bool QuickUnlock { get => Get("quick_unlock", true); set => Set("quick_unlock", JsonValue.Create(value)); }
+    public static bool PinDeclined { get => Get("pin_declined", false); set => Set("pin_declined", JsonValue.Create(value)); }
+    public static bool CheckUpdates { get => Get("check_updates", true); set => Set("check_updates", JsonValue.Create(value)); }
+    public static long CheckedAt { get => Get("checked_at", 0L); set => Set("checked_at", JsonValue.Create(value)); }
+
+    /// A folder that gets a copy of the database before each change; empty for none.
+    public static string BackupFolder { get => Get("backup_folder", ""); set => Set("backup_folder", JsonValue.Create(value)); }
+
+    /// Options of the password generator as JSON (see the core's `generate`).
+    public static string Generator { get => Get("generator", ""); set => Set("generator", JsonValue.Create(value)); }
+}

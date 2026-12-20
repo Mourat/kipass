@@ -1,0 +1,17 @@
+{
+  "welcome_windows": ["Opens KeePass databases (.kdbx) stored on this PC or in a synced folder.", "Открывает базы KeePass (.kdbx) с этого компьютера или из синхронизируемой папки.", "Ouvre les bases KeePass (.kdbx) de ce PC ou d’un dossier synchronisé."],
+  "pin_create_text": ["You will not need to type the master password every time. 4 digits.", "Не придётся каждый раз вводить мастер-пароль. 4 цифры.", "Vous n’aurez plus à saisir le mot de passe maître à chaque fois. 4 chiffres."],
+  "hello_prompt": ["Unlock KiPass", "Разблокировать KiPass", "Déverrouiller KiPass"],
+  "unlock_hello": ["Unlock with Windows Hello", "Открыть через Windows Hello", "Déverrouiller avec Windows Hello"],
+  "copied": ["Copied", "Скопировано", "Copié"],
+  "select_entry": ["Choose an entry", "Выберите запись", "Choisissez une entrée"],
+  "lock_on_minimize": ["Lock when the window is minimised", "Блокировать при сворачивании окна", "Verrouiller quand la fenêtre est réduite"],
+  "quick_unlock": ["Quick unlock", "Быстрая разблокировка", "Déverrouillage rapide"],
+  "quick_unlock_text": ["After the first unlock with the master password, Windows Hello or a PIN opens the database.", "После первого входа с мастер-паролем базу открывает Windows Hello или PIN-код.", "Après un premier déverrouillage avec le mot de passe maître, Windows Hello ou un code PIN ouvre la base."],
+  "windows_hello": ["Windows Hello", "Windows Hello", "Windows Hello"],
+  "windows_hello_text": ["Face, fingerprint or the Windows Hello PIN.", "Лицо, отпечаток пальца или PIN-код Windows Hello.", "Visage, empreinte ou code PIN de Windows Hello."],
+  "change": ["Change", "Изменить", "Modifier"],
+  "create": ["Create", "Создать", "Créer"],
+  "choose_folder": ["Choose a folder", "Выбрать папку", "Choisir un dossier"],
+  "about_text": ["KeePass-compatible password manager.", "Менеджер паролей, совместимый с KeePass.", "Gestionnaire de mots de passe compatible avec KeePass."]
+}
