@@ -98,6 +98,7 @@ An SSH entry has a private key in a field named `SSH Key` or as an attached file
 
 - `crates/kipass` - the GTK4 application. Menu structure, icons and texts come from KeePass 2 and its official Russian and French translations.
 - `windows/` - KiPass for Windows 10 and 11: a native WinUI 3 app (C#) on the shared core. See [windows/README.md](windows/README.md).
+- `macos/` - KiPass for macOS 13 and newer: a native SwiftUI app on the shared core, sharing `apple/KiPassKit` (Swift package) with the coming iOS app. See [macos/README.md](macos/README.md).
 - `crates/kipass-agent` - read-only command line client and MCP server for AI agents.
 - `crates/kdbx` - KDBX 3.1 / 4.x reader and writer (AES-256, ChaCha20, Argon2d/Argon2id, AES-KDF,
   HMAC blocks, protected fields). Unknown XML elements survive a load/save cycle unchanged.
