@@ -11,7 +11,7 @@ namespace KiPass.Views;
 internal sealed class UnlockView : Grid
 {
     readonly AppModel model = AppModel.I;
-    readonly StackPanel body = new() { Spacing = 12, MaxWidth = 440, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(24) };
+    readonly StackPanel body = new() { Spacing = 12, MaxWidth = 520, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(24) };
     readonly PasswordBox password = new() { PlaceholderText = L.T("master_password"), PasswordRevealMode = PasswordRevealMode.Peek };
     readonly PasswordBox pin = new() { PlaceholderText = L.T("pin_enter"), PasswordRevealMode = PasswordRevealMode.Hidden };
     readonly TextBlock error = Ui.Xaml<TextBlock>("TextBlock Foreground='{ThemeResource SystemFillColorCriticalBrush}' TextWrapping='Wrap'");
