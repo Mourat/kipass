@@ -40,6 +40,8 @@ object Native {
 
     /** JSON object of the fields for one-time codes from a QR code text or a key; null if it is neither. */
     external fun otpFields(text: String): String?
+    /** Names of the KiPass icons that fit a title or a web address, best first, one per line. */
+    external fun suggestIcons(text: String): String?
     external fun attachment(id: String, name: String): ByteArray?
 
     /** A new password from generator options as JSON (see core `generate`); null when no character is allowed. */

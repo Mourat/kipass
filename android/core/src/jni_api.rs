@@ -170,6 +170,13 @@ pub extern "system" fn Java_org_kipass_android_Native_otpFields(mut env: JNIEnv,
     string(&env, json.as_deref())
 }
 
+/// Names of the KiPass icons that fit a title or a web address, best first, one per line.
+#[no_mangle]
+pub extern "system" fn Java_org_kipass_android_Native_suggestIcons(mut env: JNIEnv, _: JClass, text: JString) -> jstring {
+    let text = arg(&mut env, &text);
+    string(&env, Some(&kdbx::iconhint::suggest(&text, 6).join("\n")))
+}
+
 /// "found skipped" for an export of Google Authenticator; null if it is not one.
 #[no_mangle]
 pub extern "system" fn Java_org_kipass_android_Native_codesIn(mut env: JNIEnv, _: JClass, uri: JString) -> jstring {

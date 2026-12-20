@@ -10,6 +10,7 @@ pub mod autotype;
 mod crypto;
 mod edit;
 pub mod generator;
+pub mod iconhint;
 pub mod otp;
 mod format;
 mod model;

@@ -195,6 +195,12 @@ pub fn restore_version(data: Vec<u8>, key: Vec<u8>, id: String, index: u32, now:
     safe(|| crate::restore(&data, &key, &id, index as usize, now))
 }
 
+/// Names of the KiPass icons that fit a title or a web address, best first.
+#[uniffi::export]
+pub fn suggest_icons(text: String, max: u32) -> Vec<String> {
+    kdbx::iconhint::suggest(&text, max as usize).into_iter().map(String::from).collect()
+}
+
 /// KeePass fields as a JSON object for a one-time code from a QR code or a key; None if it is neither.
 #[uniffi::export]
 pub fn otp_fields(text: String) -> Option<String> {

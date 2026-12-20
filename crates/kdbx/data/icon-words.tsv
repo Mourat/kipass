@@ -1,0 +1,101 @@
+# Words that point to each KiPass icon, for picking an icon from a title or a web address.
+# Format: icon name, a tab, then words separated by spaces (lower case; "_" stands for a space).
+# A word of 4 letters or more matches anywhere in the text ("банк" in "сбербанк"); a shorter one matches the start of a word.
+# When several icons match, the longest matching word wins, so "водитель" beats "вод".
+
+# Money
+account_balance	банк bank banque сбер sber тинькофф tinkoff тбанк tbank альфа alfa втб vtb райффайзен raiffeisen газпромбанк совкомбанк revolut n26 boursorama crédit_agricole credit_agricole bnp société_générale societe_generale lcl caisse_d'épargne hsbc barclays monzo wise ing
+credit_card	карта карты картой кредитк card carte visa mastercard amex мир_pay
+payments	оплат платеж платёж paypal payment paiement stripe qiwi юmoney yoomoney lydia sumup перевод_денег
+savings	накоплен вклад депозит saving épargne epargne копилк инвест invest брокер broker livret
+wallet	кошел wallet portefeuille
+currency_bitcoin	bitcoin биткоин crypto крипт binance coinbase kraken ethereum metamask ledger bybit okx usdt трейд trading
+receipt_long	налог tax impôt impot nalog счёт счет invoice facture квитанц receipt чеки бухгалт accounting comptab
+
+# Shopping
+shopping_cart	корзин cart amazon ozon озон wildberries вайлдберриз aliexpress алиэкспресс ebay cdiscount покупк achat продукт перекрёсток пятёрочка ашан auchan carrefour leclerc lidl magnit магнит вкусвилл самокат
+shopping_bag	одежд обув clothing vêtement vetement zara lamoda asos vinted shein uniqlo decathlon
+storefront	магазин store boutique shop market маркет avito авито leboncoin etsy
+local_shipping	доставк delivery livraison сдэк cdek dhl fedex ups colissimo chronopost boxberry почта_россии трек track mondial_relay
+sell	скидк sale promo купон coupon solde бонус cashback кэшбэк лояльн fidélité
+
+# Talking to people
+mail	почта почту mail gmail outlook hotmail protonmail proton courriel thunderbird яндекс_почт
+alternate_email	e-mail email imap smtp pop3
+forum	форум forum reddit habr хабр stackoverflow
+chat	чат chat telegram телеграм whatsapp ватсап viber вайбер signal messenger мессенджер discord дискорд skype wechat
+call	звонок звонки call voip sip оператор operator мтс mts билайн beeline мегафон megafon tele2 теле2 orange sfr bouygues free_mobile
+group	соцсет social facebook фейсбук vk вконтакт однокласс друзья friends communauté
+share	instagram инстаграм twitter tiktok тикток pinterest threads mastodon bluesky
+
+# Leisure
+movie	кино фильм movie film netflix кинопоиск kinopoisk ivi okko disney prime_video cinema кинотеатр сериал
+live_tv	телевид iptv youtube ютуб twitch wink canal molotov megogo мегого rutube
+music_note	музык music musique spotify deezer soundcloud звук_ apple_music
+sports_esports	игр game jeu steam playstation psn xbox nintendo battle.net blizzard riot ubisoft gog epic_games
+photo_camera	фото photo camera камер flickr google_photos
+menu_book	книг book livre библиотек library kindle литрес litres bookmate audible
+sports_soccer	спорт sport футбол football ставк bet parions fonbet winamax betclic
+
+# Work and papers
+work	работ work travail emploi job hh.ru headhunter indeed linkedin вакан france_travail
+business_center	бизнес business entreprise компани company офис office crm битрикс bitrix jira confluence atlassian notion trello asana zoom teams slack
+badge	госуслуг gosuslugi mos.ru пропуск сотрудник employee franceconnect ameli caf.fr service-public ants.gouv impots.gouv
+id_card	паспорт passport passeport удостоверен identity identité права_ permis водительск driving снилс инн полис séjour
+contract	договор contract contrat аренд lease bail docusign подпис signature
+description	документ document fichier файл google_docs word pdf
+gavel	суд court tribunal юрист lawyer avocat закон law нотариус notaire адвокат
+school	школ school école ecole универ university université учеб study курс course coursera udemy stepik skillbox edu pronote moodle
+
+# Home and family
+home	дом home maison квартир apartment appartement жкх домофон умный_дом smart_home управляющ syndic
+family_restroom	семь family famille родител parents
+child_care	дети детск ребён ребен child enfant baby детсад crèche creche kid
+pets	питом pet animal собак dog chien кошк кот ветерин vet
+favorite	любим favorite favori избран dating знакомств tinder badoo bumble meetic
+
+# Health
+medical_services	врач doctor médecin medecin клиник clinic clinique больниц hospital hôpital hopital doctolib здоров health santé sante медиц mutuelle стоматолог dentist dentiste
+local_pharmacy	аптек pharmacy pharmacie лекарств eapteka
+fitness_center	фитнес fitness gym спортзал тренаж world_class basic-fit strava garmin
+
+# Travel
+flight	авиа airline flight vol_ самолет самолёт аэрофлот aeroflot s7 air_france ryanair easyjet победа aviasales skyscanner lufthansa transavia airport аэропорт
+train	поезд train ржд rzd sncf ouigo tgv eurostar trainline метро metro navigo ratp тройка электрич
+directions_car	машин car voiture авто auto такси taxi uber blablacar каршеринг carsharing делимобил getaround парков parking гибдд штраф водител
+local_gas_station	заправ азс fuel essence бензин gas_station лукойл totalenergies
+hotel	отель hotel hôtel booking airbnb островок ostrovok суточно hostel хостел hilton marriott accor
+luggage	путешеств travel voyage туризм турист tripadvisor expedia tutu
+map	maps навигат navigation waze 2гис 2gis карты_google
+park	парк park nature дача camping кемпинг
+restaurant	ресторан restaurant еда food uber_eats deliveroo яндекс_еда delivery_club thefork кухн
+local_cafe	кафе cafe café кофе coffee starbucks
+
+# Bills at home
+bolt	электр electric électricité electricite энерг energy énergie energie edf engie мосэнерго свет_
+water_drop	вода воды water водокан veolia suez
+construction	ремонт repair réparation reparation bricolage мастер сантех plumber стройк
+
+# Devices and computers
+computer	компьютер computer ordinateur ноутбук laptop windows microsoft rdp teamviewer anydesk удалённ удаленн
+smartphone	смартфон телефон phone téléphone telephone mobile apple_id icloud samsung xiaomi android iphone сим-карт
+tv	телевизор smart_tv android_tv apple_tv
+devices	устройств device appareil гаджет gadget планшет tablet tablette ipad часы watch
+print	принтер printer imprimante печать print скан scanner
+router	роутер router routeur модем modem маршрутиз keenetic mikrotik tp-link livebox freebox
+wifi	wifi wi-fi вайфай hotspot réseau
+cloud	облак cloud nuage dropbox google_drive onedrive яндекс_диск pcloud aws azure gcp teledisk теледиск
+storage	хранилищ storage stockage nas synology диск disk backup резервн бэкап sauvegarde
+dns	сервер server serveur dns hosting хостинг hébergement hebergement vps ovh hetzner digitalocean timeweb reg.ru домен domain cloudflare cpanel
+terminal	ssh terminal терминал консол console shell bash putty root sftp ftp
+code	github gitlab bitbucket git npm pypi docker api token токен developer разработ dev vercel heroku jetbrains программ
+
+# Keys and safety
+key	ключ key clé пароль password mot_de_passe лиценз license licence серийн serial
+vpn_key	vpn впн nordvpn expressvpn wireguard openvpn outline farovpn
+lock	замок lock шифр encrypt chiffr сейф safe coffre
+security	безопас security sécurité securite антивирус antivirus kaspersky касперск avast eset 2fa authenticator аутентиф охран сигнализац alarm
+public	сайт site website web веб интернет internet браузер browser chrome firefox
+language	язык language langue перевод translate traduction deepl словар dictionary dictionnaire
+rocket_launch	стартап startup проект project projet запуск launch
+star	звезд star étoile etoile важн important премиум premium vip подписк subscription abonnement
