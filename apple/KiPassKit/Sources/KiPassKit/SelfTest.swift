@@ -1,17 +1,16 @@
 import Foundation
-import KiPassKit
 
-/// `KiPass --selftest <file>`: creates a test database, changes it through the same code the app uses, and writes
+/// `--selftest <file>` of the apps: creates a test database, changes it through the same code the app uses, and writes
 /// "ok ..." or "fail ..." to the file. No window; made-up data in a temp folder.
 @MainActor
-enum SelfTest {
+public enum SelfTest {
     struct Failure: Error { let what: String }
 
-    static func check(_ ok: Bool, _ what: String) throws {
+    public static func check(_ ok: Bool, _ what: String) throws {
         if !ok { throw Failure(what: what) }
     }
 
-    static func start(output: String) {
+    public static func start(output: String) {
         Task { @MainActor in
             var result: String
             do { result = try await run() } catch let f as Failure { result = "fail check failed: " + f.what } catch { result = "fail \(error)" }
@@ -27,7 +26,7 @@ enum SelfTest {
         return String(decoding: try! JSONSerialization.data(withJSONObject: o), as: UTF8.self)
     }
 
-    static func run() async throws -> String {
+    public static func run() async throws -> String {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kipass-selftest-" + UUID().uuidString.prefix(8))
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -62,7 +61,9 @@ enum SelfTest {
         try check(await m.change { b, k in try duplicateEntry(data: b, key: k, id: entry.id, suffix: " - copy", now: now + 4) }, "duplicate")
         let titles = m.root!.allEntries().map(\.title)
         try check(titles.contains("From elsewhere") && titles.contains("First - copy"), "the other edit stayed: \(titles)")
+        #if os(macOS)
         try check(FileManager.default.fileExists(atPath: file.path + ".bak") && !FileManager.default.fileExists(atPath: file.path + ".tmp"), "backup file kept, no temp file")
+        #endif
 
         // Delete to the bin, restore, empty.
         let copy = m.root!.allEntries().first { $0.title == "First - copy" }!
@@ -117,12 +118,12 @@ enum SelfTest {
         try check(m2.target == nil || m2.target?.path != fa.path, "the open one is not offered again")
         try check(await m2.create(fb, password: "pw-b") == nil, "create B")
         try check(m2.order == [fa.path, fb.path] && m2.dbRef?.path == fb.path && m2.parked.count == 1, "both open, B on screen")
-        var rootID = m2.root!.id
-        try check(await m2.change { b, k in try saveGroup(data: b, key: k, id: nil, parent: rootID, name: "In B", icon: "", now: now) }, "edit B")
+        let rootB = m2.root!.id
+        try check(await m2.change { b, k in try saveGroup(data: b, key: k, id: nil, parent: rootB, name: "In B", icon: "", now: now) }, "edit B")
         m2.switchTo(fa.path)
         try check(m2.dbRef?.path == fa.path && !m2.root!.groups.contains { $0.name == "In B" }, "switched to A")
-        rootID = m2.root!.id
-        try check(await m2.change { b, k in try saveGroup(data: b, key: k, id: nil, parent: rootID, name: "In A", icon: "", now: now) }, "edit A")
+        let rootA = m2.root!.id
+        try check(await m2.change { b, k in try saveGroup(data: b, key: k, id: nil, parent: rootA, name: "In A", icon: "", now: now) }, "edit A")
         m2.switchTo(fb.path)
         try check(m2.root!.groups.contains { $0.name == "In B" } && m2.parked[0].root.groups.contains { $0.name == "In A" }, "each keeps its edit")
         let q2 = m2.quick

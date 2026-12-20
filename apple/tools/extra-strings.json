@@ -123,5 +123,40 @@
     "KeePass on the computer will need the new password too.",
     "KeePass на компьютере тоже будет требовать новый пароль.",
     "KeePass sur l’ordinateur demandera aussi le nouveau mot de passe."
+  ],
+  "welcome_ios": [
+    "Opens KeePass databases (.kdbx) from the Files app: iCloud Drive, other cloud storage or this iPhone.",
+    "Открывает базы KeePass (.kdbx) из приложения «Файлы»: iCloud Drive, другие облака или этот iPhone.",
+    "Ouvre les bases KeePass (.kdbx) depuis l’app Fichiers : iCloud Drive, autres clouds ou cet iPhone."
+  ],
+  "unlock_face_id": [
+    "Unlock with Face ID",
+    "Открыть через Face ID",
+    "Déverrouiller avec Face ID"
+  ],
+  "face_id": [
+    "Face ID / Touch ID",
+    "Face ID / Touch ID",
+    "Face ID / Touch ID"
+  ],
+  "face_id_text": [
+    "Face or fingerprint instead of the master password.",
+    "Лицо или отпечаток вместо мастер-пароля.",
+    "Visage ou empreinte au lieu du mot de passe maître."
+  ],
+  "quick_unlock_text_ios": [
+    "After the first unlock with the master password, Face ID or a 4-digit PIN opens every database you opened with its password.",
+    "После первого открытия мастер-паролем Face ID или PIN из 4 цифр открывает все базы, которые вы открыли паролем.",
+    "Après la première ouverture avec le mot de passe maître, Face ID ou un code PIN à 4 chiffres ouvre toutes les bases ouvertes avec leur mot de passe."
+  ],
+  "no_scanner_ios": [
+    "The camera scanner is not available on this device. Type the key instead.",
+    "Сканер камеры недоступен на этом устройстве. Введите ключ вручную.",
+    "Le scanner de l’appareil photo n’est pas disponible. Saisissez la clé."
+  ],
+  "about_ios": [
+    "KeePass-compatible password manager for iPhone.",
+    "Менеджер паролей, совместимый с KeePass, для iPhone.",
+    "Gestionnaire de mots de passe compatible KeePass pour iPhone."
   ]
 }

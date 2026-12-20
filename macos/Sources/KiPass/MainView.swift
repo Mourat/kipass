@@ -226,11 +226,6 @@ struct EntryRow: View {
     }
 }
 
-func spaced(_ code: String) -> String {
-    let half = (code.count + 1) / 2
-    return code.prefix(half) + " " + code.dropFirst(half)
-}
-
 struct Detail: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var session: Session

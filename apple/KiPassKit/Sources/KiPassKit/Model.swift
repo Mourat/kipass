@@ -115,7 +115,7 @@ public final class AppModel: ObservableObject {
     public func open(password: String) async -> String? {
         var keyData: Data?
         if let r = target?.keyFile {
-            guard let d = try? Data(contentsOf: url(r)) else { return "error_key_file" }
+            guard let d = try? Self.read(url(r)) else { return "error_key_file" }
             keyData = d
         }
         let pw: String? = !password.isEmpty || target?.keyFile == nil ? password : nil
@@ -151,7 +151,7 @@ public final class AppModel: ObservableObject {
         let file = url(ref)
         do {
             let (d, tree) = try await Task.detached { () throws -> (OpenDatabase, String) in
-                let d = try open(try Data(contentsOf: file))
+                let d = try open(try Self.read(file))
                 return (d, d.tree())
             }.value
             guard let root = Parse.tree(tree) else { return "error_damaged" }
@@ -233,7 +233,7 @@ public final class AppModel: ObservableObject {
         let name = self.name
         do {
             let (d, tree, backupFailed) = try await Task.detached { () throws -> (OpenDatabase, String, Bool) in
-                let before = try Data(contentsOf: file)
+                let before = try Self.read(file)
                 let failed = backup.map { !Backups.write(folder: $0, name: name, data: before) } ?? false
                 let after = try work(before, key)
                 try Self.write(file, after)
@@ -261,6 +261,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    /// Reads a file through a file coordinator: a file in a cloud folder is downloaded first.
+    nonisolated public static func read(_ file: URL) throws -> Data {
+        var error: NSError?
+        var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &error) { url in result = Result { try Data(contentsOf: url) } }
+        if let error { throw error }
+        return try result.get()
+    }
+
+    #if os(macOS)
     /// A temp file next to the database, then a replace that keeps the old file as `<name>.bak`.
     nonisolated public static func write(_ file: URL, _ data: Data) throws {
         let fm = FileManager.default
@@ -275,6 +285,18 @@ public final class AppModel: ObservableObject {
             try fm.moveItem(at: temp, to: file)
         }
     }
+    #else
+    /// shortcut: written in place through a file coordinator. A file picked in Files gives access to that file only, not
+    /// to its folder, so no temp or `.bak` file can sit next to it; the backup folder of the settings is the safety net.
+    nonisolated public static func write(_ file: URL, _ data: Data) throws {
+        var error: NSError?
+        var failure: Error?
+        NSFileCoordinator().coordinate(writingItemAt: file, options: .forReplacing, error: &error) { url in
+            do { try data.write(to: url, options: .atomic) } catch { failure = error }
+        }
+        if let problem = error ?? failure { throw problem }
+    }
+    #endif
 
     /// Writes a new empty database to `file` and opens it; returns an error text key or nil.
     public func create(_ file: URL, password: String) async -> String? {
@@ -285,6 +307,13 @@ public final class AppModel: ObservableObject {
         } catch { return "error_unreachable" }
         choose(file)
         return await open(password: password)
+    }
+
+    /// Remembers a file the system wrote for us (a save dialog) as the one to open next; `agents` sets the label.
+    public func adopt(_ file: URL, agents: Bool) {
+        Prefs.remember(FileRef(url: file), keyFile: nil, agents: agents)
+        known = Prefs.databases
+        target = known.first { $0.path == file.path }
     }
 
     /// Writes a new agents' database to `file` and opens it with its code, which is returned (the file cannot be

@@ -7,6 +7,9 @@ public struct FileRef: Codable, Hashable {
     public var bookmark: Data?
 
     public init(url: URL) {
+        // Files from a document picker are readable only between these two calls.
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         path = url.path
         #if os(macOS)
         bookmark = try? url.bookmarkData(options: .withSecurityScope)

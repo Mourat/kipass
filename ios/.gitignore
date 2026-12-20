@@ -1,0 +1,5 @@
+build/
+*.xcodeproj/
+Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+.shots/
+local.xcconfig
