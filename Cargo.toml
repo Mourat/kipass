@@ -1,4 +1,6 @@
 [workspace]
+# The Android app builds its JNI library on its own, with the Android NDK.
+exclude = ["android"]
 resolver = "2"
 members = ["crates/kdbx", "crates/kipass", "crates/kipass-agent"]
 
