@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- For a test server on this computer; the release build allows only https. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>
