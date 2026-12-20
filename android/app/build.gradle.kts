@@ -47,6 +47,18 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // github: updates itself from the GitHub releases. play: Google Play updates it, so no updater and no internet.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "UPDATES", "true")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "UPDATES", "false")
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true

@@ -214,4 +214,5 @@
     <string name="icons_by_meaning">Icons by meaning</string>
     <string name="icons_keepass">KeePass icons</string>
     <string name="saving">Saving…</string>
+    <string name="about">About</string>
 </resources>

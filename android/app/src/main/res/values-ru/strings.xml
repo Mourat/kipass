@@ -213,4 +213,5 @@
     <string name="icons_by_meaning">Значки по смыслу</string>
     <string name="icons_keepass">Значки KeePass</string>
     <string name="saving">Сохраняется…</string>
+    <string name="about">О программе</string>
 </resources>

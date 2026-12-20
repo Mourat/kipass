@@ -158,9 +158,9 @@ fun SettingsScreen(model: AppModel) {
             )
             val updater = model.updater
             Part(
-                R.string.updates,
-                listOf(
-                    { Toggle(R.drawable.system_update, R.string.check_updates, null, settings.checkUpdates) { settings.checkUpdates = it } },
+                if (BuildConfig.UPDATES) R.string.updates else R.string.about,
+                listOfNotNull(
+                    if (BuildConfig.UPDATES) { { Toggle(R.drawable.system_update, R.string.check_updates, null, settings.checkUpdates) { settings.checkUpdates = it } } } else null,
                     {
                         val state = when (updater.state) {
                             Updater.State.CHECKING -> R.string.checking
@@ -168,7 +168,7 @@ fun SettingsScreen(model: AppModel) {
                             Updater.State.NO_ANSWER -> R.string.no_answer
                             else -> R.string.check_now
                         }
-                        Option(R.drawable.info, "KiPass ${BuildConfig.VERSION_NAME}", stringResource(state), updater::check)
+                        Option(R.drawable.info, "KiPass ${BuildConfig.VERSION_NAME}", if (BuildConfig.UPDATES) stringResource(state) else null, updater::check)
                     },
                 ),
             )

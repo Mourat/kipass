@@ -27,17 +27,17 @@ class Updater(private val context: Context) {
     var state by mutableStateOf(State.IDLE)
 
     /** The newer version that was found. */
-    var version by mutableStateOf(prefs.getString("version", null)?.takeIf { isNewer(it, BuildConfig.VERSION_NAME) })
+    var version by mutableStateOf(prefs.getString("version", null)?.takeIf { BuildConfig.UPDATES && isNewer(it, BuildConfig.VERSION_NAME) })
         private set
     var progress by mutableStateOf(0f)
         private set
 
     fun checkDaily(wanted: Boolean) {
-        if (wanted && now() - prefs.getLong("checked", 0) > 24 * 3600) check()
+        if (BuildConfig.UPDATES && wanted && now() - prefs.getLong("checked", 0) > 24 * 3600) check()
     }
 
     fun check() {
-        if (state == State.CHECKING || state == State.LOADING) return
+        if (!BuildConfig.UPDATES || state == State.CHECKING || state == State.LOADING) return
         state = State.CHECKING
         scope.launch {
             val found = withContext(Dispatchers.IO) { runCatching { latest() } }
