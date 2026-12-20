@@ -153,6 +153,17 @@ public enum SelfTest {
         try check(await m2.open(password: code!) == nil && m2.agents(m2.dbRef!.path), "agents' database reopened with its code")
         m2.lock()
 
+        // The icon of a new entry follows its title until the user picks one.
+        let form = EditForm(model: m2, entry: nil, home: "")
+        form.title = "Gmail"
+        try check(form.icon.own == "mail", "icon follows the title: \(String(describing: form.icon.own))")
+        form.pick(IconSpec(id: 0, own: "key"))
+        form.title = "Gmail work"
+        try check(form.icon.own == "key", "a picked icon stays")
+        let plain = EditForm(model: m2, entry: nil, home: "")
+        plain.title = "qzxqzx"
+        try check(plain.icon == IconSpec(id: 0), "no suggestion gives the default icon")
+
         // Icons, strings, generator, updates.
         try check(Array(Symbols.png("key").prefix(4)) == [0x89, 0x50, 0x4E, 0x47], "icon png")
         try check(L.t("save") != "save" && L.t("pin_wrong", 2).contains("2"), "strings")

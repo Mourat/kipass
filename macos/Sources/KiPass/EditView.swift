@@ -88,7 +88,7 @@ struct EditView: View {
             Button(L.t("keep_editing"), role: .cancel) {}
         }
         .sheet(isPresented: $generating) { GeneratorSheet { form.password = $0 } }
-        .sheet(isPresented: $picking) { IconPickerSheet(current: form.icon) { form.icon = $0 } }
+        .sheet(isPresented: $picking) { IconPickerSheet(current: form.icon, title: form.title + " " + form.url) { form.pick($0) } }
         .sheet(isPresented: $enteringKey) {
             OtpKeySheet { json in
                 guard let o = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: String] else { return }

@@ -69,6 +69,7 @@ struct IconPickerSheet: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var scheme
     let current: IconSpec
+    var title = ""
     let pick: (IconSpec) -> Void
     let columns = [GridItem(.adaptive(minimum: 52), spacing: 10)]
 
@@ -84,7 +85,14 @@ struct IconPickerSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(L.t("icons_by_meaning")).font(.headline)
+                    let fit = IconHint.names(for: title)
+                    if !fit.isEmpty {
+                        Text(L.t("icons_suggested")).font(.headline)
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            ForEach(fit, id: \.self) { n in cell(IconSpec(id: current.id, own: n), chosen: current.own == n) }
+                        }
+                    }
+                    Text(L.t("icons_by_meaning")).font(.headline).padding(.top, fit.isEmpty ? 0 : 8)
                     LazyVGrid(columns: columns, spacing: 10) {
                         ForEach(Symbols.own, id: \.name) { o in cell(IconSpec(id: current.id, own: o.name), chosen: current.own == o.name) }
                     }
@@ -169,6 +177,7 @@ struct GroupEditorSheet: View {
     @State var name: String
     @State var icon: IconSpec
     @State var picking = false
+    @State var picked = false
 
     init(group: EntryGroup?, save: @escaping (String, IconSpec) -> Void) {
         self.group = group
@@ -183,9 +192,10 @@ struct GroupEditorSheet: View {
             dismiss()
         }) {
             TextField(L.t("group_name"), text: $name)
+                .onChange(of: name) { _, v in if group == nil && !picked { icon = IconHint.spec(for: v) ?? IconSpec(id: 48) } }
             Button { picking = true } label: { HStack(spacing: 12) { Badge(icon: icon, name: name, size: 40); Text(L.t("change_icon")) } }
         }
-        .sheet(isPresented: $picking) { IconPickerSheet(current: icon) { icon = $0 } }
+        .sheet(isPresented: $picking) { IconPickerSheet(current: icon, title: name) { icon = $0; picked = true } }
     }
 }
 

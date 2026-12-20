@@ -92,7 +92,7 @@ struct EditView: View {
             Button(L.t("keep_editing"), role: .cancel) {}
         }
         .sheet(isPresented: $generating) { GeneratorSheet { form.password = $0 } }
-        .sheet(isPresented: $picking) { IconPickerSheet(current: form.icon) { form.icon = $0 } }
+        .sheet(isPresented: $picking) { IconPickerSheet(current: form.icon, title: form.title + " " + form.url) { form.pick($0) } }
         .sheet(isPresented: $enteringKey) { OtpKeySheet { setOtp($0) } }
         .sheet(isPresented: $scanning) { ScanSheet(group: nil, onKey: { setOtp($0) }) }
         .fileImporter(isPresented: $attaching, allowedContentTypes: [.item]) { r in

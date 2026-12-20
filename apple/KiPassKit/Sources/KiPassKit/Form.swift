@@ -24,10 +24,10 @@ public final class EditForm: ObservableObject {
     let home: String
     let originalIcon: IconSpec
     var originalFiles: [String] = []
-    @Published public var title = ""
+    @Published public var title = "" { didSet { followIcon() } }
     @Published public var user = ""
     @Published public var password = ""
-    @Published public var url = ""
+    @Published public var url = "" { didSet { followIcon() } }
     @Published public var notes = ""
     @Published public var icon: IconSpec
     @Published public var expiry: Date?
@@ -35,6 +35,16 @@ public final class EditForm: ObservableObject {
     @Published public var otp: [Line] = []
     @Published public var files: [AttachedFile] = []
     var start = ""
+    /// Set when the user chose the icon: it stops following the title.
+    public private(set) var iconPicked = false
+
+    public func pick(_ i: IconSpec) { icon = i; iconPicked = true }
+
+    /// A new entry's icon follows the first suggestion for its title and address; an existing entry keeps its icon.
+    func followIcon() {
+        guard entry == nil, !iconPicked else { return }
+        icon = IconHint.spec(for: title + " " + url) ?? IconSpec(id: 0)
+    }
 
     public static func isOtp(_ key: String) -> Bool { key == "otp" || key.hasPrefix("TimeOtp-") }
 
@@ -88,4 +98,14 @@ public final class EditForm: ObservableObject {
         else if let extra = try? JSONSerialization.jsonObject(with: Data(Symbols.iconJSON(icon).utf8)) as? [String: Any] { o.merge(extra) { $1 } }
         return String(decoding: (try? JSONSerialization.data(withJSONObject: o)) ?? Data(), as: UTF8.self)
     }
+}
+
+/// Icons of the KiPass set that fit a title or an address (the core's word list).
+public enum IconHint {
+    public static func names(for text: String, max: Int = 8) -> [String] {
+        text.trimmingCharacters(in: .whitespaces).isEmpty ? [] : suggestIcons(text: text, max: UInt32(max))
+    }
+
+    /// The best suggestion, saved like an icon chosen from the "by meaning" set.
+    public static func spec(for text: String) -> IconSpec? { names(for: text, max: 1).first.map { IconSpec(id: 0, own: $0) } }
 }
