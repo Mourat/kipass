@@ -69,6 +69,7 @@ internal sealed class MainView : Grid
         ticker.Tick += (_, _) => Tick();
         ticker.Start();
         Unloaded += (_, _) => { model.Changed -= OnChanged; ticker.Stop(); };
+        Loaded += (_, _) => FocusSearch();
         shownSession = model.Cur;
         BuildSwitcher();
         Refresh();
@@ -219,6 +220,23 @@ internal sealed class MainView : Grid
                 if (up == null) gaps++;
             }
         return gaps;
+    }
+
+    /// After an unlock the person can search at once.
+    public void FocusSearch() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (IsLoaded) search.Focus(FocusState.Programmatic);
+    });
+
+    /// For the tests: the focus is in the search box (its inner text box).
+    public bool SearchFocused
+    {
+        get
+        {
+            DependencyObject? up = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+            while (up != null && !ReferenceEquals(up, search)) up = VisualTreeHelper.GetParent(up);
+            return up != null;
+        }
     }
 
     public bool Editing => detail.Content is EditView;

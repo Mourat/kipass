@@ -29,6 +29,7 @@ internal sealed class UnlockView : Grid
         Build();
         Loaded += async (_, _) =>
         {
+            FocusInput();
             // Hello asks at once, as the fingerprint does on the phone; test runs must not wait for a person.
             if (!App.TestRun && Quick && QuickUnlock.HelloSet && QuickUnlock.Has(model.DbPath) && !usePassword) await OpenWithHello();
         };
@@ -41,6 +42,23 @@ internal sealed class UnlockView : Grid
     static bool Quick => Prefs.QuickUnlock;
 
     void Build()
+    {
+        Layout();
+        FocusInput();
+    }
+
+    /// The person just types: the PIN box, or the master password box in the password view. Queued, so that it lands
+    /// after the new controls are laid out.
+    public void FocusInput() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (!IsLoaded) return;
+        (pin.Parent != null ? pin : password).Focus(FocusState.Programmatic);
+    });
+
+    /// For the tests: the box that should have the keyboard has it.
+    public bool InputFocused => Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) == (pin.Parent != null ? pin : password);
+
+    void Layout()
     {
         body.Children.Clear();
         error.Text = "";

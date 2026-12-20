@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1200, 800));
+        RestoreBounds();
         ApplyTheme();
         ShowUnlock();
         model.Notice += Say;
@@ -35,14 +36,21 @@ public sealed partial class MainWindow : Window
         {
             // Minimising changes the presenter's state, not the presenter; a window hidden to the tray keeps its time.
             var min = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            boundsDirty = true;
             if (min) minimizedAt ??= DateTime.UtcNow;
             else if (AppWindow.IsVisible) minimizedAt = null;
         };
         Tray.Attach(this);
         if (Prefs.TrayOnClose && !App.TestRun) Tray.Add();
         // Closing hides the window to the tray; Quit in the tray menu ends the program.
+        // Back from the tray or another window: the unlock page gets the keyboard again.
+        Activated += (_, a) =>
+        {
+            if (a.WindowActivationState != WindowActivationState.Deactivated && Host.Content is UnlockView u) u.FocusInput();
+        };
         AppWindow.Closing += (_, a) =>
         {
+            if (!App.TestRun) SaveBounds();
             if (quitting || !Prefs.TrayOnClose || App.TestRun) return;
             a.Cancel = true;
             HideToTray();
@@ -59,6 +67,7 @@ public sealed partial class MainWindow : Window
     public void HideToTray()
     {
         minimizedAt = DateTime.UtcNow;
+        if (!App.TestRun) SaveBounds();
         AppWindow.Hide();
     }
 
@@ -85,8 +94,37 @@ public sealed partial class MainWindow : Window
 
     public nint Hwnd => Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id);
 
+    bool boundsDirty;
+
+    /// The window's normal (not maximised, not minimised) position and size, and whether it is maximised.
+    public void SaveBounds()
+    {
+        boundsDirty = false;
+        if (AppWindow.Presenter is not OverlappedPresenter p || p.State == OverlappedPresenterState.Minimized) return;
+        Prefs.WindowMaximized = p.State == OverlappedPresenterState.Maximized;
+        // A maximised window keeps the bounds saved before: they are what "restore" gives back.
+        if (p.State == OverlappedPresenterState.Restored)
+            Prefs.WindowBounds = $"{AppWindow.Position.X},{AppWindow.Position.Y},{AppWindow.Size.Width},{AppWindow.Size.Height}";
+    }
+
+    /// Puts the window where it was, moved into the nearest display's work area so it never opens off-screen.
+    public void RestoreBounds()
+    {
+        var n = Prefs.WindowBounds.Split(',');
+        if (n.Length == 4 && n.Select(x => int.TryParse(x, out _)).All(ok => ok))
+        {
+            var v = n.Select(int.Parse).ToArray();
+            var work = DisplayArea.GetFromRect(new Windows.Graphics.RectInt32(v[0], v[1], v[2], v[3]), DisplayAreaFallback.Nearest).WorkArea;
+            var w = Math.Clamp(v[2], 400, work.Width);
+            var h = Math.Clamp(v[3], 300, work.Height);
+            AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(Math.Clamp(v[0], work.X, work.X + work.Width - w), Math.Clamp(v[1], work.Y, work.Y + work.Height - h), w, h));
+        }
+        if (Prefs.WindowMaximized) (AppWindow.Presenter as OverlappedPresenter)?.Maximize();
+    }
+
     void CheckLock()
     {
+        if (boundsDirty && !App.TestRun) SaveBounds();
         if (!model.Unlocked || model.Saving) return;
         var away = minimizedAt != null && Prefs.LockOnMinimize && (DateTime.UtcNow - minimizedAt.Value).TotalSeconds >= Prefs.LockDelay;
         var idle = Prefs.LockIdle > 0 && model.IdleSeconds >= Prefs.LockIdle;
@@ -120,6 +158,7 @@ public sealed partial class MainWindow : Window
     public async void Opened(bool withPassword, string? typed)
     {
         if (Host.Content is not MainView) Host.Content = main = new MainView();
+        else main?.FocusSearch();
         if (!withPassword || !Prefs.QuickUnlock || App.TestRun) return;
         await Dialogs.Enroll();
     }
@@ -271,6 +310,31 @@ public sealed partial class MainWindow : Window
         await Task.Delay(400);
         if (model.Root!.AllEntries().All(e => e.Title != "Example Mail")) failed.Add("first database did not come back");
         if (view.CurrentEntryId != mail.Id) failed.Add("the first database lost its selected entry");
+        // Window place: saved normal bounds come back, a maximised window saves the normal ones, a stray rectangle is pulled on screen.
+        var p = (OverlappedPresenter)AppWindow.Presenter;
+        p.Restore();
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(120, 90, 1000, 700));
+        await Task.Delay(500);
+        SaveBounds();
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(300, 300, 800, 600));
+        RestoreBounds();
+        await Task.Delay(500);
+        if (Math.Abs(AppWindow.Position.X - 120) > 2 || Math.Abs(AppWindow.Position.Y - 90) > 2 || Math.Abs(AppWindow.Size.Width - 1000) > 2 || Math.Abs(AppWindow.Size.Height - 700) > 2)
+            failed.Add($"bounds not restored: {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}");
+        p.Maximize();
+        await Task.Delay(700);
+        SaveBounds();
+        if (!Prefs.WindowMaximized || Prefs.WindowBounds != "120,90,1000,700") failed.Add("maximised state saved wrong: " + Prefs.WindowBounds);
+        p.Restore();
+        await Task.Delay(500);
+        Prefs.WindowBounds = "-9000,-9000,1000,700";
+        Prefs.WindowMaximized = false;
+        RestoreBounds();
+        await Task.Delay(300);
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        if (AppWindow.Position.X < area.X || AppWindow.Position.Y < area.Y || AppWindow.Position.X + AppWindow.Size.Width > area.X + area.Width + 2) failed.Add("a window off-screen was not pulled back");
+        Prefs.WindowBounds = "";
+
         // The tray icon and the hidden window: both calls must work, the window comes back.
         await Step("tray", () => { Tray.Add(); HideToTray(); });
         if (AppWindow.IsVisible) failed.Add("the window did not hide");
@@ -291,15 +355,23 @@ public sealed partial class MainWindow : Window
         if (Host.Content is not UnlockView page) failed.Add("no unlock page");
         else
         {
+            if (!page.InputFocused) failed.Add("the PIN box has no focus on the unlock page");
             page.TypePin("0000");
             await Task.Delay(2500);
             if (!page.ShowsError || model.Unlocked) failed.Add("a wrong pin was not refused");
             page.TypePin("1234");
             await Task.Delay(4000);
             if (!model.Unlocked || Host.Content is not MainView) failed.Add("the right pin did not open the database");
+            await Task.Delay(800);
+            if (Host.Content is MainView opened && !opened.SearchFocused) failed.Add("the search box has no focus after the unlock");
         }
         model.Lock();
         QuickUnlock.Forget();
+        // A database without a PIN: the password view, with the keyboard in the password box.
+        model.Choose(Demo.Second(Path.GetDirectoryName(demo)!), "");
+        ShowUnlock();
+        await Task.Delay(800);
+        if (Host.Content is not UnlockView pw || !pw.InputFocused) failed.Add("the password box has no focus on the unlock page");
 
         // Lock on minimise and on hiding to the tray, with the delay at 0 (test settings).
         Prefs.LockOnMinimize = true;

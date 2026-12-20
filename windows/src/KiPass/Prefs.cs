@@ -95,6 +95,9 @@ internal static class Prefs
 
     /// KiPass starts hidden when the user signs in (the Run key is set to match).
     public static bool Autostart { get => Get("autostart", false); set => Set("autostart", JsonValue.Create(value)); }
+    /// Position and size of the window when it is not maximised, as "x,y,width,height" in pixels; empty before the first save.
+    public static string WindowBounds { get => Get("window_bounds", ""); set => Set("window_bounds", JsonValue.Create(value)); }
+    public static bool WindowMaximized { get => Get("window_maximized", false); set => Set("window_maximized", JsonValue.Create(value)); }
     public static bool CheckUpdates { get => Get("check_updates", true); set => Set("check_updates", JsonValue.Create(value)); }
     public static long CheckedAt { get => Get("checked_at", 0L); set => Set("checked_at", JsonValue.Create(value)); }
 
