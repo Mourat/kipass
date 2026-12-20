@@ -100,6 +100,10 @@ An SSH entry has a private key in a field named `SSH Key` or as an attached file
 - `crates/kipass-agent` - read-only command line client and MCP server for AI agents.
 - `crates/kdbx` - KDBX 3.1 / 4.x reader and writer (AES-256, ChaCha20, Argon2d/Argon2id, AES-KDF,
   HMAC blocks, protected fields). Unknown XML elements survive a load/save cycle unchanged.
+- `crates/kipass-core` - the session API shared by the Android, macOS, iOS and Windows apps: open a database from bytes,
+  read groups and entries as JSON, save changes, TOTP, password generator. With the `ffi` feature it exposes the same API
+  through UniFFI. Generate the Swift bindings with `cargo run -p kipass-core --features bindgen --bin uniffi-bindgen -- generate --library target/debug/libkipass_core.so --language swift --out-dir <dir>`
+  and the C# bindings with `uniffi-bindgen-cs --library target/debug/libkipass_core.so --out-dir <dir>`, after `cargo build -p kipass-core --features bindgen`.
 
 ## Safety
 

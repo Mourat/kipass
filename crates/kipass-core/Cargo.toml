@@ -1,0 +1,26 @@
+[package]
+name = "kipass-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Platform-neutral database session API for the KiPass apps (Android JNI, Swift and C# through UniFFI)"
+
+[dependencies]
+kdbx = { path = "../kdbx" }
+serde_json = "1"
+base64 = "0.23.1"
+uniffi = { version = "=0.32.2", optional = true }
+thiserror = { version = "2", optional = true }
+
+[features]
+ffi = ["dep:uniffi", "dep:thiserror"]
+# The command that writes the Swift and C# bindings: `cargo run -p kipass-core --features bindgen --bin uniffi-bindgen`.
+bindgen = ["ffi", "uniffi/cli"]
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]

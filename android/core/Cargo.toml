@@ -1,5 +1,5 @@
 [package]
-name = "kipass-core"
+name = "kipass-android-core"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
@@ -8,13 +8,15 @@ description = "Opens KDBX databases for KiPass on Android (JNI library)"
 [lib]
 name = "kipass_core"
 crate-type = ["cdylib", "rlib"]
+# Its crate name equals the shared crate's, which rustdoc cannot tell apart.
+doctest = false
 
 [dependencies]
 jni = { version = "0.21.1", default-features = false }
 # The same reader as in KiPass for Linux.
 kdbx = { path = "../../crates/kdbx" }
+kipass-core = { path = "../../crates/kipass-core" }
 serde_json = "1"
-base64 = "0.23.1"
 
 [profile.release]
 lto = true

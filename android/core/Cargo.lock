@@ -322,11 +322,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kipass-android-core"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "kdbx",
+ "kipass-core",
+ "serde_json",
+]
+
+[[package]]
 name = "kipass-core"
 version = "0.1.0"
 dependencies = [
  "base64",
- "jni",
  "kdbx",
  "serde_json",
 ]
