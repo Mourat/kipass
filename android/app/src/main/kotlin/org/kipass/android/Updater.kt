@@ -49,15 +49,19 @@ class Updater(private val context: Context) {
         }
     }
 
-    /** GitHub answers with a redirect to the page of the newest release: .../releases/tag/v1.2.3 */
+    /**
+     * The repository holds the releases of every KiPass program; Android ones are tagged android-v1.2.3.
+     * GitHub lists releases newest first.
+     */
     private fun latest(): String? {
-        val c = URL(BuildConfig.RELEASES + "/latest").openConnection() as HttpURLConnection
-        c.instanceFollowRedirects = false
+        val api = BuildConfig.RELEASES.replace("https://github.com/", "https://api.github.com/repos/")
+        val c = URL("$api?per_page=50").openConnection() as HttpURLConnection
+        c.setRequestProperty("Accept", "application/vnd.github+json")
         c.connectTimeout = 15_000
         c.readTimeout = 15_000
         try {
-            check(c.responseCode in 300..399)
-            return c.getHeaderField("Location").substringAfter("/tag/v", "").takeIf { Regex("""\d+(\.\d+)*""").matches(it) }
+            check(c.responseCode == 200)
+            return newestAndroid(c.inputStream.bufferedReader().use { it.readText() })
         } finally {
             c.disconnect()
         }
@@ -83,7 +87,7 @@ class Updater(private val context: Context) {
         // After the first update made by the app itself, Android can do the next ones without a question.
         if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         installer.openSession(installer.createSession(params)).use { session ->
-            val c = URL("${BuildConfig.RELEASES}/download/v$version/KiPass-$version.apk").openConnection() as HttpURLConnection
+            val c = URL("${BuildConfig.RELEASES}/download/$TAG$version/KiPass-$version.apk").openConnection() as HttpURLConnection
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
             c.inputStream.use { input ->
@@ -129,4 +133,15 @@ fun isNewer(a: String, b: String): Boolean {
         if (d != 0) return d > 0
     }
     return false
+}
+
+private const val TAG = "android-v"
+
+/** The newest published Android version in GitHub's release list (newest first), or null. */
+internal fun newestAndroid(json: String): String? {
+    val list = org.json.JSONArray(json)
+    return (0 until list.length()).map { list.getJSONObject(it) }
+        .filter { !it.optBoolean("draft") && !it.optBoolean("prerelease") }
+        .map { it.optString("tag_name").substringAfter(TAG, "") }
+        .firstOrNull { Regex("""\d+(\.\d+)*""").matches(it) }
 }

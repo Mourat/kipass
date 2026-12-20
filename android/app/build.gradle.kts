@@ -38,7 +38,7 @@ android {
     buildTypes {
         all {
             // Another address is for testing the update: -Pkipass.releases=http://localhost:8000
-            buildConfigField("String", "RELEASES", "\"${providers.gradleProperty("kipass.releases").getOrElse("https://github.com/Mourat/kipass-android/releases")}\"")
+            buildConfigField("String", "RELEASES", "\"${providers.gradleProperty("kipass.releases").getOrElse("https://github.com/Mourat/kipass/releases")}\"")
         }
         release {
             signingConfig = signingConfigs.findByName("release")
@@ -65,6 +65,8 @@ dependencies {
     // The scanner brings an old Fragment library; results of system pickers need 1.3 or newer.
     implementation("androidx.fragment:fragment:1.9.2")
     testImplementation("junit:junit:4.13.2")
+    // Android has org.json built in; plain JVM tests need the real one.
+    testImplementation("org.json:json:20240303")
 }
 
 /** Builds the Rust library for every phone architecture. Needs `rustup target add` for the three targets. */
