@@ -25,11 +25,15 @@ pub struct Settings {
     pub tray: bool,
     /// Start at login (XDG autostart), without a window.
     pub autostart: bool,
+    /// Main window size (not maximised) and whether it was maximised. GTK 4 cannot place windows, so no position.
+    pub win_w: i32,
+    pub win_h: i32,
+    pub win_max: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, databases: vec![], agents: vec![], autotype_token: None, check_updates: true, tray: true, autostart: false }
+        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, databases: vec![], agents: vec![], autotype_token: None, check_updates: true, tray: true, autostart: false, win_w: 860, win_h: 560, win_max: false }
     }
 }
 
@@ -65,6 +69,9 @@ impl Settings {
             check_updates: kf.boolean(GROUP, "CheckForUpdates").unwrap_or(d.check_updates),
             tray: kf.boolean(GROUP, "MinimiseToTray").unwrap_or(d.tray),
             autostart: kf.boolean(GROUP, "StartAtLogin").unwrap_or(d.autostart),
+            win_w: kf.integer(GROUP, "WindowWidth").ok().filter(|v| *v >= 400).unwrap_or(d.win_w),
+            win_h: kf.integer(GROUP, "WindowHeight").ok().filter(|v| *v >= 300).unwrap_or(d.win_h),
+            win_max: kf.boolean(GROUP, "WindowMaximized").unwrap_or(d.win_max),
         }
     }
 
@@ -97,6 +104,9 @@ impl Settings {
         kf.set_boolean(GROUP, "CheckForUpdates", self.check_updates);
         kf.set_boolean(GROUP, "MinimiseToTray", self.tray);
         kf.set_boolean(GROUP, "StartAtLogin", self.autostart);
+        kf.set_integer(GROUP, "WindowWidth", self.win_w);
+        kf.set_integer(GROUP, "WindowHeight", self.win_h);
+        kf.set_boolean(GROUP, "WindowMaximized", self.win_max);
         let f = file();
         if let Some(dir) = f.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -190,6 +200,9 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
                 check_updates: updates.is_active(),
                 tray: tray.is_active(),
                 autostart: autostart.is_active(),
+                win_w: cur.win_w,
+                win_h: cur.win_h,
+                win_max: cur.win_max,
             });
             win.close();
         });

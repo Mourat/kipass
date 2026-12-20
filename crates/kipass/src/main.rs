@@ -334,7 +334,8 @@ const E_COLS: [(&str, &str); 5] = [("Title", "Title"), ("UserName", "User Name")
 
 impl Ui {
     fn new(app: &gtk::Application) -> Rc<Ui> {
-        let win = gtk::ApplicationWindow::builder().application(app).title(APP_NAME).default_width(860).default_height(560).build();
+        let saved = settings::Settings::load();
+        let win = gtk::ApplicationWindow::builder().application(app).title(APP_NAME).default_width(saved.win_w).default_height(saved.win_h).maximized(saved.win_max).build();
         let vbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
         // The round icons need more room than the old 16 px pictures.
         let css = gtk::CssProvider::new();
@@ -710,6 +711,7 @@ impl Ui {
         let ui = Rc::downgrade(self);
         self.win.connect_close_request(move |_| {
             let Some(ui) = ui.upgrade() else { return glib::Propagation::Proceed };
+            ui.save_window_size();
             let quitting = ui.quitting.replace(false);
             if !quitting && !ui.force_close.get() && ui.settings.borrow().tray && ui.tray_alive() {
                 // Leaving the app: the idle timer keeps counting and locks as if the window were in the background.
@@ -1991,6 +1993,17 @@ impl Ui {
 
     fn tray_alive(&self) -> bool {
         self.tray.borrow().as_ref().is_some_and(|h| !h.is_closed())
+    }
+
+    /// GTK keeps the default size in step with the user's resizing, so it is the size to restore.
+    fn save_window_size(&self) {
+        let (w, h) = self.win.default_size();
+        let mut st = self.settings.borrow_mut();
+        st.win_max = self.win.is_maximized();
+        if w >= 400 && h >= 300 {
+            (st.win_w, st.win_h) = (w, h);
+        }
+        st.save();
     }
 
     /// Quit for real, asking about unsaved changes (the window is shown first so the question can be seen).
