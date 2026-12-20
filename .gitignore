@@ -4,3 +4,11 @@ target/
 windows/native/
 windows/**/bin/
 windows/**/obj/
+apple/KiPassKit/Sources/kipass_coreFFI/*.h
+apple/KiPassKit/Sources/kipass_coreFFI/module.modulemap
+apple/KiPassKit/Sources/KiPassKit/Generated/
+apple/**/.build/
+macos/.build/
+macos/build/
+.DS_Store
+.swiftpm/

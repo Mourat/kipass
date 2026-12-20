@@ -1,0 +1,122 @@
+{
+  "welcome_macos": [
+    "Opens KeePass databases (.kdbx) stored on this Mac or in a synced folder.",
+    "Открывает базы KeePass (.kdbx) с этого Mac или из синхронизируемой папки.",
+    "Ouvre les bases KeePass (.kdbx) de ce Mac ou d’un dossier synchronisé."
+  ],
+  "unlock_touch_id": [
+    "Unlock with Touch ID",
+    "Открыть через Touch ID",
+    "Déverrouiller avec Touch ID"
+  ],
+  "touch_id": [
+    "Touch ID",
+    "Touch ID",
+    "Touch ID"
+  ],
+  "touch_id_text": [
+    "Fingerprint instead of the master password.",
+    "Отпечаток пальца вместо мастер-пароля.",
+    "Empreinte au lieu du mot de passe maître."
+  ],
+  "quick_unlock_text_mac": [
+    "After the first unlock with the master password, Touch ID or a PIN opens the database.",
+    "После первого входа с мастер-паролем базу открывает Touch ID или PIN-код.",
+    "Après un premier déverrouillage avec le mot de passe maître, Touch ID ou un code PIN ouvre la base."
+  ],
+  "lock_on_hide": [
+    "Lock when KiPass is in the background",
+    "Блокировать, когда KiPass в фоне",
+    "Verrouiller quand KiPass est en arrière-plan"
+  ],
+  "chosen_file": [
+    "Choose a file",
+    "Выбрать файл",
+    "Choisir un fichier"
+  ],
+  "about_mac": [
+    "KeePass-compatible password manager for the Mac.",
+    "Менеджер паролей для Mac, совместимый с KeePass.",
+    "Gestionnaire de mots de passe pour Mac compatible avec KeePass."
+  ],
+  "menu_about": [
+    "About KiPass",
+    "О программе KiPass",
+    "À propos de KiPass"
+  ],
+  "menu_hide": [
+    "Hide KiPass",
+    "Скрыть KiPass",
+    "Masquer KiPass"
+  ],
+  "menu_quit": [
+    "Quit KiPass",
+    "Завершить KiPass",
+    "Quitter KiPass"
+  ],
+  "menu_file": [
+    "File",
+    "Файл",
+    "Fichier"
+  ],
+  "menu_edit": [
+    "Edit",
+    "Правка",
+    "Édition"
+  ],
+  "menu_window": [
+    "Window",
+    "Окно",
+    "Fenêtre"
+  ],
+  "menu_undo": [
+    "Undo",
+    "Отменить",
+    "Annuler"
+  ],
+  "menu_redo": [
+    "Redo",
+    "Повторить",
+    "Rétablir"
+  ],
+  "menu_cut": [
+    "Cut",
+    "Вырезать",
+    "Couper"
+  ],
+  "menu_paste": [
+    "Paste",
+    "Вставить",
+    "Coller"
+  ],
+  "menu_select_all": [
+    "Select All",
+    "Выбрать все",
+    "Tout sélectionner"
+  ],
+  "menu_close": [
+    "Close",
+    "Закрыть",
+    "Fermer"
+  ],
+  "menu_minimize": [
+    "Minimize",
+    "Свернуть",
+    "Réduire"
+  ],
+  "menu_settings": [
+    "Settings…",
+    "Настройки…",
+    "Réglages…"
+  ],
+  "menu_open": [
+    "Open database…",
+    "Открыть базу…",
+    "Ouvrir une base…"
+  ],
+  "pin_dots": [
+    "PIN",
+    "PIN-код",
+    "Code PIN"
+  ]
+}
