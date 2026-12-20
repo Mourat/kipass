@@ -27,6 +27,12 @@ internal sealed class MainView : Grid
     readonly Microsoft.UI.Dispatching.DispatcherQueueTimer ticker;
     readonly Dictionary<object, NavigationViewItem> items = new();
 
+    readonly DropDownButton switcher = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(12, 8, 12, 4) };
+    // Where each open database was left: switching brings it back.
+    readonly Dictionary<Session, (string? Group, Special Special, string? Entry, string Query, bool Settings)> places = [];
+    Session? shownSession;
+    string switcherKey = "";
+
     Group? group;
     Special special;
     bool settings, suppress;
@@ -55,6 +61,7 @@ internal sealed class MainView : Grid
                 case Group g: GoGroup(g); break;
             }
         };
+        nav.PaneHeader = switcher;
         nav.PaneFooter = Footer();
         model.Changed += OnChanged;
         ticker = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
@@ -62,6 +69,8 @@ internal sealed class MainView : Grid
         ticker.Tick += (_, _) => Tick();
         ticker.Start();
         Unloaded += (_, _) => { model.Changed -= OnChanged; ticker.Stop(); };
+        shownSession = model.Cur;
+        BuildSwitcher();
         Refresh();
     }
 
@@ -73,7 +82,7 @@ internal sealed class MainView : Grid
         var add = Ui.Button(L.T("new_group"), () => EditGroup(null));
         add.HorizontalAlignment = HorizontalAlignment.Stretch;
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(12, 4, 12, 4) };
-        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Ui.Hint(model.Name, 12), saving } });
+        panel.Children.Add(saving);
         panel.Children.Add(add);
         panel.Children.Add(lockButton);
         return panel;
@@ -164,8 +173,69 @@ internal sealed class MainView : Grid
     void OnChanged()
     {
         saving.Visibility = model.Saving ? Visibility.Visible : Visibility.Collapsed;
-        if (!model.Unlocked || ReferenceEquals(shownRoot, model.Root)) return;
+        if (!model.Unlocked) return;
+        BuildSwitcher();
+        if (!ReferenceEquals(shownSession, model.Cur)) Arrive();
+        if (ReferenceEquals(shownRoot, model.Root)) return;
         Refresh();
+    }
+
+    /// Another database came to the screen: the place it was left at comes back.
+    void Arrive()
+    {
+        if (shownSession != null) places[shownSession] = (group?.Id, special, entry?.Id, query, settings);
+        shownSession = model.Cur;
+        var (g, sp, e, q, st) = places.TryGetValue(shownSession!, out var p) ? p : (null, Special.None, null, "", false);
+        var root = model.Root!;
+        group = g == null ? null : root.Lines().Select(l => l.Group).FirstOrDefault(x => x.Id == g);
+        special = sp;
+        entry = e == null ? null : Find(e);
+        query = q;
+        settings = st;
+        search.Text = q;
+        detail.Content = null;
+        shownRoot = null;
+    }
+
+    /// For the tests: opens the database list under the switcher.
+    public void ShowSwitcher() => switcher.Flyout.ShowAt(switcher);
+
+    public void HideSwitcher() => switcher.Flyout.Hide();
+
+    public string? CurrentEntryId => entry?.Id;
+
+    void BuildSwitcher()
+    {
+        var key = string.Join("|", model.Sessions.Select(s => s.Path)) + "|" + model.Cur?.Path;
+        if (key == switcherKey) return;
+        switcherKey = key;
+        switcher.Content = new TextBlock { Text = model.Cur is { } c ? Prefs.Label(c.Path) : "", TextTrimming = TextTrimming.CharacterEllipsis };
+        var menu = new MenuFlyout();
+        foreach (var s in model.Sessions)
+        {
+            var item = new ToggleMenuFlyoutItem { Text = Prefs.Label(s.Path), IsChecked = ReferenceEquals(s, model.Cur) };
+            ToolTipService.SetToolTip(item, s.Path);
+            item.Click += (_, _) =>
+            {
+                if (detail.Content is EditView)
+                {
+                    model.Say(L.T("finish_editing"));
+                    switcherKey = ""; // the check mark moved with the click
+                    BuildSwitcher();
+                }
+                else model.Switch(s);
+            };
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var other = new MenuFlyoutItem { Text = L.T("open_another_database") + "…" };
+        other.Click += async (_, _) =>
+        {
+            if (detail.Content is EditView) { model.Say(L.T("finish_editing")); return; }
+            if (await Dialogs.OpenAnother() is { } problem) model.Say(L.T(problem));
+        };
+        menu.Items.Add(other);
+        switcher.Flyout = menu;
     }
 
     /// Rebuilds everything from the tree; also after a theme change, which colours the icons.

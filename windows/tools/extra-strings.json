@@ -13,5 +13,7 @@
   "change": ["Change", "Изменить", "Modifier"],
   "create": ["Create", "Создать", "Créer"],
   "choose_folder": ["Choose a folder", "Выбрать папку", "Choisir un dossier"],
+  "pin_add_text": ["Enter your PIN to add this database to the quick unlock.", "Введите PIN-код, чтобы добавить эту базу в быструю разблокировку.", "Saisissez votre code PIN pour ajouter cette base au déverrouillage rapide."],
+  "finish_editing": ["Save or cancel the entry first.", "Сначала сохраните или отмените запись.", "Enregistrez ou annulez d’abord l’entrée."],
   "about_text": ["KeePass-compatible password manager.", "Менеджер паролей, совместимый с KeePass.", "Gestionnaire de mots de passe compatible avec KeePass."]
 }

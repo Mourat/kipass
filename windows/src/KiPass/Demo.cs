@@ -59,12 +59,33 @@ internal static class Demo
         return data;
     }
 
-    /// Writes the demo database into `dir` and returns its path.
+    /// A second, smaller database for the switcher tests; same password.
+    public static byte[] CreateSecond()
+    {
+        var now = AppModel.Now();
+        var data = KipassCoreMethods.CreateDatabase("Travel", Password);
+        var key = KipassCoreMethods.MakeKey(Password, null);
+        var root = Tree(data, key).Id;
+        data = KipassCoreMethods.SaveGroup(data, key, null, root, "Trips", Dialogs.IconJson(new IconRef(0, null, "flight")), now);
+        var trips = Tree(data, key).Lines().First(l => l.Group.Name == "Trips").Group.Id;
+        data = KipassCoreMethods.SaveEntry(data, key, Entry("", trips, new IconRef(0, null, "flight"), null, "Demo Airline", "traveller@example.com", "air-demo-pass-8", "https://air.example.com", "Made-up demo entry."), now);
+        data = KipassCoreMethods.SaveEntry(data, key, Entry("", trips, new IconRef(0, null, "hotel"), null, "Demo Hotel", "traveller@example.com", "hotel-demo-pass-9", "https://hotel.example.com", ""), now);
+        return data;
+    }
+
+    /// Writes the demo databases into `dir` and returns the path of the main one. `Travel.kdbx` is next to it, and so is
+    /// `Agents.kdbx`, marked with the label.
     public static string Write(string dir)
     {
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "Demo.kdbx");
         File.WriteAllBytes(path, Create(out _));
+        File.WriteAllBytes(Second(dir), CreateSecond());
+        File.WriteAllBytes(Path.Combine(dir, "Agents.kdbx"), KipassCoreMethods.CreateAgentsDatabase().Data);
+        Prefs.MarkAgents(Path.Combine(dir, "Agents.kdbx"));
+        Prefs.Recent = [path, Second(dir), Path.Combine(dir, "Agents.kdbx")];
         return path;
     }
+
+    public static string Second(string dir) => Path.Combine(dir, "Travel.kdbx");
 }

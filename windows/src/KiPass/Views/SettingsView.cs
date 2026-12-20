@@ -66,9 +66,11 @@ internal sealed class SettingsView : UserControl
         if (Prefs.QuickUnlock)
         {
             var hello = Card(L.T("windows_hello"), L.T("windows_hello_text"));
-            hello.Content = Switch(QuickUnlock.HelloSet, on =>
+            hello.Content = Switch(QuickUnlock.HelloSet, async on =>
             {
-                if (on) QuickUnlock.SaveHello(model.Key!); else QuickUnlock.ForgetHello();
+                if (!on) QuickUnlock.ForgetHello();
+                else if (!QuickUnlock.SaveHello() && await Dialogs.AskPin()) QuickUnlock.SaveHello();
+                Build();
             });
             Add(hello);
             _ = HideIfNoHello(hello);
@@ -170,15 +172,10 @@ internal sealed class SettingsView : UserControl
         catch { model.Say(L.T("error_key_file")); return; }
         var ok = await model.Change((b, k) => KipassCoreMethods.ChangeKey(b, k, next, AppModel.Now()), next);
         if (!ok) return;
-        // The PIN and Hello held the old key.
-        QuickUnlock.Forget();
-        Prefs.PinDeclined = false;
+        // The stored key of this database is the old one.
+        QuickUnlock.Drop(model.Cur!.Path);
         model.Say(L.T("key_changed"));
-        if (Prefs.QuickUnlock)
-        {
-            if (await QuickUnlock.HelloAvailable()) QuickUnlock.SaveHello(next);
-            await Dialogs.OfferPin();
-        }
+        if (Prefs.QuickUnlock) await Dialogs.Enroll();
         Build();
     }
 }

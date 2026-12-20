@@ -16,10 +16,14 @@ internal static class Prefs
         catch { return []; }
     }
 
+    /// True in tests: they keep a Credential Locker resource of their own, so the owner's quick unlock stays.
+    public static bool Isolated { get; private set; }
+
     /// Tests keep their settings in a folder of their own.
     public static void UseDir(string dir)
     {
         Dir = dir;
+        Isolated = true;
         Data = Load();
     }
 
@@ -37,6 +41,33 @@ internal static class Prefs
     public static string DbPath { get => Get("db", ""); set => Set("db", JsonValue.Create(value)); }
     public static string KeyFile { get => Get("key_file", ""); set => Set("key_file", JsonValue.Create(value)); }
 
+    /// The key file of each database, by path.
+    public static string KeyFileOf(string path) => Data["key_files"] is JsonObject o && o[path] is { } v ? v.GetValue<string>() : "";
+
+    public static void SetKeyFile(string path, string file)
+    {
+        var o = Data["key_files"] as JsonObject ?? [];
+        if (file == "") o.Remove(path); else o[path] = file;
+        Set("key_files", o);
+    }
+
+    /// Databases made with "Create agents' database": they get a label.
+    public static List<string> Agents
+    {
+        get => Data["agents"] is JsonArray a ? a.Select(x => x!.GetValue<string>()).ToList() : [];
+        set => Set("agents", new JsonArray(value.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()));
+    }
+
+    public static bool IsAgents(string path) => Agents.Any(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+
+    public static void MarkAgents(string path)
+    {
+        if (!IsAgents(path)) Agents = Agents.Append(path).ToList();
+    }
+
+    /// File name with the "for agents" label.
+    public static string Label(string path) => Path.GetFileName(path) + (IsAgents(path) ? " (" + L.T("for_agents") + ")" : "");
+
     /// Databases opened before, newest first.
     public static List<string> Recent
     {
@@ -44,7 +75,7 @@ internal static class Prefs
         set => Set("recent", new JsonArray(value.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()));
     }
 
-    public static void Remember(string path) => Recent = new[] { path }.Concat(Recent.Where(p => !p.Equals(path, StringComparison.OrdinalIgnoreCase))).Take(8).ToList();
+    public static void Remember(string path) => Recent = new[] { path }.Concat(Recent.Where(p => !p.Equals(path, StringComparison.OrdinalIgnoreCase))).Take(20).ToList();
 
     /// "system" (default), "light" or "dark".
     public static string Theme { get => Get("theme", "system"); set => Set("theme", JsonValue.Create(value)); }

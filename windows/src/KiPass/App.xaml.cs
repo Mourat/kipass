@@ -151,13 +151,52 @@ internal static class SelfTest
             Check(Wait(m.Open("new-password")) == null, "new password opens");
             Check(m.Root!.AllEntries().Any(e => e.Title == "First") && m.Root.Groups.Count == empty + 13, "reopened database has the changes");
 
-            // Quick unlock: the PIN opens the key, three wrong PINs delete it.
-            QuickUnlock.SetPin("1234", m.Key!);
-            Check(QuickUnlock.PinSet, "pin is set");
+            // Two databases: a second one is created and opened next to the first.
+            var pathB = Path.Combine(dir, "Second.kdbx");
+            var pathA = path;
+            Check(Wait(m.Create(pathB, "second-password")) == null, "create the second database");
+            Check(m.Sessions.Count == 2 && m.Cur!.Path == pathB, "both are open, the new one on screen");
+            m.Switch(m.Sessions[0]);
+            Check(m.Root!.AllEntries().Any(e => e.Title == "First") && m.Cur!.Path == pathA, "the first database is back on screen");
+
+            // Quick unlock: one PIN gives the keys of both; three wrong PINs delete them.
+            QuickUnlock.SetPin("1234");
+            Check(QuickUnlock.PinSet && QuickUnlock.Has(pathA) && QuickUnlock.Has(pathB), "pin is set, both keys are stored");
             Check(QuickUnlock.OpenWithPin("0000") == null && QuickUnlock.Left == 2, "wrong pin counts");
-            Check(QuickUnlock.OpenWithPin("1234") is { } got && got.SequenceEqual(m.Key!), "right pin gives the key");
+            var secret = QuickUnlock.OpenWithPin("1234");
+            Check(secret != null && QuickUnlock.Left == 3, "right pin gives the secret");
+            var keys = QuickUnlock.Stored(secret!);
+            Check(keys.Count == 2 && keys.Any(k => k.Path == pathA && k.Key.SequenceEqual(m.Sessions[0].Key!)) && keys.Any(k => k.Path == pathB && k.Key.SequenceEqual(m.Sessions[1].Key!)), "both stored keys are right");
+
+            // Each database is changed on its own.
+            Check(Wait(m.Change((b, k) => KipassCoreMethods.SaveGroup(b, k, null, m.Root!.Id, "Only in A", "", now + 40))), "change the first");
+            m.Switch(m.Sessions[1]);
+            Check(Wait(m.Change((b, k) => KipassCoreMethods.SaveGroup(b, k, null, m.Root!.Id, "Only in B", "", now + 41))), "change the second");
+            m.Lock();
+            Check(m.Sessions.Count == 0 && !m.Unlocked && !QuickUnlock.VaultKnown, "lock closes all databases");
+
+            // The PIN opens both again, with the changes.
+            var again = QuickUnlock.OpenWithPin("1234");
+            Check(again != null, "pin after the lock");
+            foreach (var (p, k) in QuickUnlock.Stored(again!)) Check(Wait(m.OpenSaved(p, "", k)) == null, "open with the stored key " + p);
+            Check(m.Sessions.Count == 2, "both open again");
+            Check(m.Sessions.Single(s => s.Path == pathA).Root!.Groups.Any(g => g.Name == "Only in A") && !m.Sessions.Single(s => s.Path == pathA).Root!.Groups.Any(g => g.Name == "Only in B"), "first has its own change");
+            Check(m.Sessions.Single(s => s.Path == pathB).Root!.Groups.Any(g => g.Name == "Only in B") && !m.Sessions.Single(s => s.Path == pathB).Root!.Groups.Any(g => g.Name == "Only in A"), "second has its own change");
+
+            // An agents' database: made, labelled and opened again with its code.
+            var made = KipassCoreMethods.CreateAgentsDatabase();
+            var pathC = Path.Combine(dir, "agents.kdbx");
+            Check(Wait(m.CreateAgents(pathC, made)) == null && Prefs.IsAgents(pathC) && !Prefs.IsAgents(pathA), "agents' database is created and labelled");
+            Check(m.Sessions.Count == 3, "three databases open");
+            m.Lock();
+            m.Choose(pathC, "");
+            Check(Wait(m.Open("wrong-code")) == "error_wrong_key", "agents' database refuses another code");
+            Check(Wait(m.Open(made.Code)) == null && m.Root != null, "agents' database opens with its code");
+            m.Lock();
+
+            // Three wrong PINs forget every stored key.
             for (var n = 0; n < 3; n++) QuickUnlock.OpenWithPin("9999");
-            Check(!QuickUnlock.PinSet && QuickUnlock.OpenWithPin("1234") == null, "three wrong pins delete it");
+            Check(!QuickUnlock.PinSet && !QuickUnlock.Has(pathA) && !QuickUnlock.Has(pathB) && QuickUnlock.OpenWithPin("1234") == null, "three wrong pins forget both");
             var hello = Wait(QuickUnlock.HelloAvailable());
 
             // Icons, strings, generator, updates.

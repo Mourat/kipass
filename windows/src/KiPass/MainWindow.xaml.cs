@@ -80,10 +80,9 @@ public sealed partial class MainWindow : Window
     /// The database is open: shows it, then offers the quick unlock after a first unlock with the master password.
     public async void Opened(bool withPassword, string? typed)
     {
-        Host.Content = main = new MainView();
+        if (Host.Content is not MainView) Host.Content = main = new MainView();
         if (!withPassword || !Prefs.QuickUnlock || App.TestRun) return;
-        if (!QuickUnlock.HelloSet && await QuickUnlock.HelloAvailable()) QuickUnlock.SaveHello(model.Key!);
-        if (!QuickUnlock.PinSet && !Prefs.PinDeclined) await Dialogs.OfferPin();
+        await Dialogs.Enroll();
     }
 
     internal MainView? Main => main;
@@ -143,6 +142,13 @@ public sealed partial class MainWindow : Window
             var view = main!;
             await Task.Delay(500);
             await Save($"3-all-{theme}");
+            // A second database next to the first; the first stays open.
+            model.Choose(Demo.Second(Path.GetDirectoryName(demo)!), "");
+            problem = await model.Open(Demo.Password);
+            if (problem != null) return "fail open second " + problem;
+            await Save($"11-second-{theme}");
+            model.Switch(model.Sessions[0]);
+            await Task.Delay(300);
             view.ShowEntry(model.Root!.AllEntries().First(e => e.Title == "Example Mail"));
             await Save($"4-entry-{theme}");
             view.ShowEntry(model.Root!.AllEntries().First(e => e.Totp));
@@ -207,7 +213,25 @@ public sealed partial class MainWindow : Window
         await Dialog("group", () => Dialogs.ChooseGroup(root, "x"));
         await Dialog("pin", () => Dialogs.OfferPin(true));
         await Dialog("new database", () => Dialogs.NewDatabase());
+        await Dialog("agents code", () => Dialogs.AgentsCreated("code-for-the-test", @"C:\Users\Test User\agents.kdbx"));
+        await Dialog("pin ask", () => Dialogs.AskPin());
+
+        // Two databases: the second opens next to the first, each keeps its own place, lock closes both.
+        await Step("select", () => view.ShowEntry(mail));
+        model.Choose(Demo.Second(Path.GetDirectoryName(demo)!), "");
+        problem = await model.Open(Demo.Password);
+        if (problem != null) failed.Add("open second: " + problem);
+        await Task.Delay(400);
+        if (model.Sessions.Count != 2 || model.Root!.AllEntries().All(e => e.Title != "Demo Hotel")) failed.Add("second database is not on screen");
+        if (view.CurrentEntryId != null) failed.Add("the second database starts without a selected entry");
+        await Step("switcher list", () => view.ShowSwitcher());
+        await Step("close switcher", () => view.HideSwitcher());
+        model.Switch(model.Sessions[0]);
+        await Task.Delay(400);
+        if (model.Root!.AllEntries().All(e => e.Title != "Example Mail")) failed.Add("first database did not come back");
+        if (view.CurrentEntryId != mail.Id) failed.Add("the first database lost its selected entry");
         model.Lock();
-        return failed.Count == 0 ? "ok 8 pages and 6 dialogs" : "fail " + string.Join("; ", failed);
+        if (model.Sessions.Count != 0 || model.Unlocked) failed.Add("lock left a database open");
+        return failed.Count == 0 ? "ok 8 pages, 8 dialogs and 2 databases" : "fail " + string.Join("; ", failed);
     }
 }

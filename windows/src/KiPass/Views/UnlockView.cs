@@ -28,7 +28,7 @@ internal sealed class UnlockView : Grid
         Loaded += async (_, _) =>
         {
             // Hello asks at once, as the fingerprint does on the phone; test runs must not wait for a person.
-            if (!App.TestRun && Quick && QuickUnlock.HelloSet && !usePassword) await OpenWithHello();
+            if (!App.TestRun && Quick && QuickUnlock.HelloSet && QuickUnlock.Has(model.DbPath) && !usePassword) await OpenWithHello();
         };
     }
 
@@ -45,10 +45,12 @@ internal sealed class UnlockView : Grid
             body.Children.Add(new TextBlock { Text = L.T("welcome_windows"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 0, 12) });
             body.Children.Add(Wide(Ui.Button(L.T("choose_database"), () => Choose(), true)));
             body.Children.Add(Wide(Ui.Button(L.T("new_database"), CreateNew)));
+            body.Children.Add(Wide(Ui.Button(L.T("create_agents"), CreateAgents)));
             return;
         }
         body.Children.Add(FileRow());
-        var pinMode = Quick && QuickUnlock.PinSet && !usePassword;
+        var stored = Quick && QuickUnlock.Has(model.DbPath);
+        var pinMode = stored && QuickUnlock.PinSet && !usePassword;
         if (pinMode)
         {
             pin.MaxLength = QuickUnlock.PinLength;
@@ -64,9 +66,10 @@ internal sealed class UnlockView : Grid
         body.Children.Add(error);
         var open = Ui.Button(L.T("open"), OpenWithPassword, true);
         body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { open, busy } });
-        if (Quick && QuickUnlock.HelloSet) body.Children.Add(Wide(Ui.Button(L.T("unlock_hello"), () => _ = OpenWithHello())));
-        else if (Quick && QuickUnlock.PinSet) body.Children.Add(Wide(Ui.Button(L.T("use_pin"), () => { usePassword = false; Build(); })));
+        if (stored && QuickUnlock.HelloSet) body.Children.Add(Wide(Ui.Button(L.T("unlock_hello"), () => _ = OpenWithHello())));
+        else if (stored && QuickUnlock.PinSet) body.Children.Add(Wide(Ui.Button(L.T("use_pin"), () => { usePassword = false; Build(); })));
         body.Children.Add(Wide(Ui.Button(L.T("new_database"), CreateNew)));
+        body.Children.Add(Wide(Ui.Button(L.T("create_agents"), CreateAgents)));
     }
 
     static T Wide<T>(T e) where T : FrameworkElement
@@ -75,26 +78,39 @@ internal sealed class UnlockView : Grid
         return e;
     }
 
+    /// The databases known on this PC, the chosen one marked; a click chooses another.
     UIElement FileRow()
     {
-        var name = new TextBlock { Text = Path.GetFileName(model.DbPath), Style = Ui.Style("BodyStrongTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis };
-        var folder = Ui.Hint(Path.GetDirectoryName(model.DbPath) ?? "");
-        folder.TextTrimming = TextTrimming.CharacterEllipsis;
-        var other = new DropDownButton { Content = L.T("other_database"), HorizontalAlignment = HorizontalAlignment.Left };
-        var menu = new MenuFlyout();
-        foreach (var r in Prefs.Recent.Where(r => !r.Equals(model.DbPath, StringComparison.OrdinalIgnoreCase) && File.Exists(r)))
+        var known = new[] { model.DbPath }.Concat(Prefs.Recent.Where(r => !AppModel.Same(r, model.DbPath) && File.Exists(r))).ToList();
+        var list = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, MaxHeight = 232 };
+        foreach (var r in known)
         {
-            var item = new MenuFlyoutItem { Text = Path.GetFileName(r) };
-            ToolTipService.SetToolTip(item, r);
-            item.Click += (_, _) => { model.Choose(r, ""); usePassword = false; Build(); };
-            menu.Items.Add(item);
+            var text = new StackPanel { Spacing = 0, Children = { new TextBlock { Text = Prefs.Label(r), Style = Ui.Style(AppModel.Same(r, model.DbPath) ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis }, Ui.Hint(Path.GetDirectoryName(r) ?? "") } };
+            ((TextBlock)text.Children[1]).TextTrimming = TextTrimming.CharacterEllipsis;
+            var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(4, 6, 4, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(text);
+            if (AppModel.Same(r, model.DbPath))
+            {
+                var mark = new FontIcon { Glyph = "\uE73E", FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(mark, 1);
+                row.Children.Add(mark);
+            }
+            ToolTipService.SetToolTip(row, r);
+            list.Items.Add(new ListViewItem { Content = row, Tag = r, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         }
-        if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
-        var browse = new MenuFlyoutItem { Text = L.T("choose_database") };
+        list.ItemClick += (_, a) =>
+        {
+            var r = (string)((ListViewItem)a.ClickedItem).Tag;
+            if (AppModel.Same(r, model.DbPath)) return;
+            model.Choose(r, Prefs.KeyFileOf(r));
+            usePassword = false;
+            Build();
+        };
+        var browse = new HyperlinkButton { Content = L.T("choose_database"), Padding = new Thickness(4, 2, 4, 2) };
         browse.Click += async (_, _) => await Choose();
-        menu.Items.Add(browse);
-        other.Flyout = menu;
-        return Ui.Card(new StackPanel { Padding = new Thickness(16, 12, 16, 12), Spacing = 4, Children = { name, folder, other } });
+        return Ui.Card(new StackPanel { Padding = new Thickness(12, 8, 12, 8), Spacing = 4, Children = { list, browse } });
     }
 
     UIElement KeyFileRow()
@@ -121,9 +137,17 @@ internal sealed class UnlockView : Grid
     {
         var path = await Pick.Open(".kdbx", "*");
         if (path == null) return;
-        model.Choose(path, "");
+        model.Choose(path, Prefs.KeyFileOf(path));
         usePassword = false;
         Build();
+    }
+
+    async void CreateAgents()
+    {
+        Working(true);
+        var problem = await Dialogs.NewAgentsDatabase();
+        Working(false);
+        if (problem != null) error.Text = L.T(problem);
     }
 
     async void CreateNew()
@@ -154,20 +178,33 @@ internal sealed class UnlockView : Grid
         MainWindow.Current!.Opened(true, typed);
     }
 
+    /// Opens every database whose key is stored under the secret; the one on this page opens last, so it stays on screen.
+    /// Returns the error text key of this page's database, or null when it opened.
+    async Task<string?> OpenStored(byte[] secret)
+    {
+        var target = model.DbPath; // the model's own path moves with every database that opens
+        string? problem = "error_unreachable";
+        foreach (var (path, key) in QuickUnlock.Stored(secret).OrderBy(x => AppModel.Same(x.Path, target)))
+        {
+            if (!File.Exists(path)) continue;
+            var keyFile = Prefs.KeyFileOf(path);
+            var p = await model.OpenSaved(path, File.Exists(keyFile) ? keyFile : "", key);
+            // A changed master password makes only this stored key useless.
+            if (p == "error_wrong_key") { QuickUnlock.Drop(path); p = "master_password_changed"; }
+            if (AppModel.Same(path, target)) problem = p;
+        }
+        return problem;
+    }
+
     async void OpenWithPin()
     {
         if (working) return;
         Working(true);
-        var key = await Task.Run(() => QuickUnlock.OpenWithPin(pin.Password));
-        string? problem;
-        if (key != null)
-        {
-            problem = await model.OpenSaved(key);
-            if (problem == "error_wrong_key") { QuickUnlock.Forget(); problem = "master_password_changed"; }
-        }
-        else problem = QuickUnlock.PinSet ? null : "pin_gone";
+        var secret = await Task.Run(() => QuickUnlock.OpenWithPin(pin.Password));
+        var problem = secret != null ? await OpenStored(secret) : QuickUnlock.PinSet ? null : "pin_gone";
         Working(false);
-        if (key != null && problem == null) { MainWindow.Current!.Opened(false, null); return; }
+        // Another stored database may be open although this one failed: show what is open.
+        if (secret != null && model.Unlocked) { MainWindow.Current!.Opened(false, null); if (problem != null) model.Say(L.T(problem)); return; }
         if (!QuickUnlock.PinSet) { usePassword = true; Build(); }
         pin.Password = "";
         error.Text = problem != null ? L.T(problem) : L.T("pin_wrong", QuickUnlock.Left);
@@ -176,13 +213,14 @@ internal sealed class UnlockView : Grid
     async Task OpenWithHello()
     {
         if (working) return;
-        var key = await QuickUnlock.OpenWithHello();
-        if (key == null) return;
+        var secret = await QuickUnlock.OpenWithHello();
+        if (secret == null) return;
         Working(true);
-        var problem = await model.OpenSaved(key);
+        var problem = await OpenStored(secret);
         Working(false);
-        if (problem == "error_wrong_key") { QuickUnlock.Forget(); usePassword = true; Build(); problem = "master_password_changed"; }
-        if (problem != null) { error.Text = L.T(problem); return; }
-        MainWindow.Current!.Opened(false, null);
+        if (model.Unlocked) { MainWindow.Current!.Opened(false, null); if (problem != null) model.Say(L.T(problem)); return; }
+        usePassword = true;
+        Build();
+        error.Text = L.T(problem ?? "pin_gone");
     }
 }

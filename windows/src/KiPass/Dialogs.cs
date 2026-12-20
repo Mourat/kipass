@@ -173,8 +173,91 @@ internal static class Dialogs
             if (one.Password.Length != 4 || !one.Password.All(char.IsAsciiDigit)) { error.Text = L.T("pin_create_text"); a.Cancel = true; }
             else if (one.Password != two.Password) { error.Text = L.T("pin_differs"); a.Cancel = true; }
         };
-        if (await d.ShowAsync() == ContentDialogResult.Primary) QuickUnlock.SetPin(one.Password, AppModel.I.Key!);
+        if (await d.ShowAsync() == ContentDialogResult.Primary) QuickUnlock.SetPin(one.Password);
         else if (!settings) Prefs.PinDeclined = true;
+    }
+
+    /// After an unlock with the master password: puts the database into the quick unlock, which may ask for the PIN
+    /// (the other databases' keys are sealed under a secret only the PIN or Hello gives back).
+    public static async Task Enroll()
+    {
+        if ((QuickUnlock.PinSet || QuickUnlock.HelloSet) && !QuickUnlock.VaultKnown && !QuickUnlock.LoadHello() && !await AskPin()) return;
+        if (!QuickUnlock.HelloSet && await QuickUnlock.HelloAvailable()) QuickUnlock.SaveHello();
+        QuickUnlock.Add();
+        if (!QuickUnlock.PinSet && !Prefs.PinDeclined) await OfferPin();
+    }
+
+    /// Asks for the PIN to learn the secret of the quick unlock; true when it was right.
+    public static async Task<bool> AskPin()
+    {
+        var pin = new PasswordBox { MaxLength = QuickUnlock.PinLength, PlaceholderText = L.T("pin_enter"), PasswordRevealMode = PasswordRevealMode.Peek };
+        var error = Ui.Xaml<TextBlock>("TextBlock Foreground='{ThemeResource SystemFillColorCriticalBrush}' TextWrapping='Wrap'");
+        var d = Dialog(L.T("pin"), new StackPanel { Spacing = 12, Width = 340, Children = { Ui.Hint(L.T("pin_add_text"), 13), pin, error } }, L.T("ok"), L.T("not_now"));
+        d.PrimaryButtonClick += (_, a) =>
+        {
+            if (QuickUnlock.OpenWithPin(pin.Password) != null || !QuickUnlock.PinSet) return;
+            error.Text = L.T("pin_wrong", QuickUnlock.Left);
+            pin.Password = "";
+            a.Cancel = true;
+        };
+        await d.ShowAsync();
+        return QuickUnlock.VaultKnown;
+    }
+
+    // Databases
+
+    /// Picks another file and asks for its master password (and key file); it opens next to the databases that are open.
+    public static async Task<string?> OpenAnother()
+    {
+        var path = await Pick.Open(".kdbx", "*");
+        if (path == null) return null;
+        var keyFile = Prefs.KeyFileOf(path);
+        var password = new PasswordBox { Header = L.T("master_password"), PasswordRevealMode = PasswordRevealMode.Peek };
+        var error = Ui.Xaml<TextBlock>("TextBlock Foreground='{ThemeResource SystemFillColorCriticalBrush}' TextWrapping='Wrap'");
+        var file = new HyperlinkButton { Padding = new Thickness(0) };
+        void Show() => file.Content = keyFile == "" ? L.T("add_key_file") : L.T("key_file") + ": " + Path.GetFileName(keyFile) + " (" + L.T("remove_key_file") + ")";
+        file.Click += async (_, _) => { keyFile = keyFile == "" ? await Pick.Open("*") ?? "" : ""; Show(); };
+        Show();
+        var d = Dialog(L.T("open_another_database"), new StackPanel { Spacing = 12, Width = 380, Children = { Ui.Hint(path), file, password, error } }, L.T("open"), L.T("cancel"));
+        d.PrimaryButtonClick += async (_, a) =>
+        {
+            var wait = a.GetDeferral();
+            AppModel.I.Choose(path, keyFile);
+            var problem = await AppModel.I.Open(password.Password);
+            if (problem != null) { error.Text = L.T(problem); a.Cancel = true; }
+            wait.Complete();
+        };
+        if (await d.ShowAsync() != ContentDialogResult.Primary) return null;
+        MainWindow.Current!.Opened(true, password.Password);
+        return null;
+    }
+
+    /// Asks where to save, makes an agents' database there, opens it and shows its code; returns an error text key or null.
+    public static async Task<string?> NewAgentsDatabase()
+    {
+        var path = await Pick.Save(Path.GetFileNameWithoutExtension(L.T("agents_file")), ".kdbx", "KeePass");
+        if (path == null) return null;
+        AgentsDatabase made;
+        try { made = await Task.Run(KipassCoreMethods.CreateAgentsDatabase); }
+        catch (KipassException) { return "save_failed"; }
+        string? problem;
+        try { problem = await AppModel.I.CreateAgents(path, made); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "save_unreachable"; }
+        if (problem != null) return problem;
+        MainWindow.Current!.Opened(false, null);
+        await AgentsCreated(made.Code, path);
+        return null;
+    }
+
+    /// The code of a new agents' database and the command that gives it to the agents' program.
+    public static async Task AgentsCreated(string codeText, string path)
+    {
+        var code = new TextBox { Text = codeText, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 16 };
+        var command = new TextBox { Text = $"kipass-agent setup {(path.Contains(' ') ? "\"" + path + "\"" : path)}", IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas") };
+        var panel = new StackPanel { Spacing = 8, Width = 440, Children = { new TextBlock { Text = L.T("agents_code"), Style = Ui.Style("BodyStrongTextBlockStyle") }, code, Ui.Hint(L.T("agents_give"), 13), command, Ui.Hint(L.T("agents_note"), 13) } };
+        var d = Dialog(L.T("agents_created"), panel, L.T("copy_code"), L.T("close"));
+        d.PrimaryButtonClick += (_, _) => Pasteboard.Copy(codeText, true);
+        await d.ShowAsync();
     }
 
     /// Asks for a master password and a file, writes a new empty database and opens it; returns an error text key or null.
