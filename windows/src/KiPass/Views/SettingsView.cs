@@ -52,6 +52,10 @@ internal sealed class SettingsView : UserControl
         Add(Section(L.T("appearance")));
         Add(Card(L.T("theme"), null, Choice([("system", L.T("theme_system")), ("light", L.T("theme_light")), ("dark", L.T("theme_dark"))], Prefs.Theme, v => { Prefs.Theme = v; MainWindow.Current!.ApplyTheme(); })));
 
+        Add(Section(L.T("window_section")));
+        Add(Card(L.T("minimize_to_tray"), L.T("minimize_to_tray_text"), Switch(Prefs.TrayOnClose, v => { Prefs.TrayOnClose = v; if (v) Tray.Add(); else Tray.Remove(); })));
+        Add(Card(L.T("start_with_windows"), L.T("start_with_windows_text"), Switch(Prefs.Autostart, v => { Prefs.Autostart = v; Tray.SetAutostart(v); })));
+
         Add(Section(L.T("unlocking")));
         var delays = new (int, string)[] { (0, L.T("at_once")), (60, L.T("after_1_minute")), (300, L.T("after_5_minutes")), (900, L.T("after_15_minutes")) };
         Add(Card(L.T("lock_on_minimize"), null, Switch(Prefs.LockOnMinimize, v => Prefs.LockOnMinimize = v)));

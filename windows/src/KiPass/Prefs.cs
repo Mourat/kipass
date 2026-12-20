@@ -90,6 +90,11 @@ internal static class Prefs
     /// Windows Hello and the PIN after the first unlock with the master password.
     public static bool QuickUnlock { get => Get("quick_unlock", true); set => Set("quick_unlock", JsonValue.Create(value)); }
     public static bool PinDeclined { get => Get("pin_declined", false); set => Set("pin_declined", JsonValue.Create(value)); }
+    /// The close button hides the window to the notification area.
+    public static bool TrayOnClose { get => Get("tray_on_close", true); set => Set("tray_on_close", JsonValue.Create(value)); }
+
+    /// KiPass starts hidden when the user signs in (the Run key is set to match).
+    public static bool Autostart { get => Get("autostart", false); set => Set("autostart", JsonValue.Create(value)); }
     public static bool CheckUpdates { get => Get("check_updates", true); set => Set("check_updates", JsonValue.Create(value)); }
     public static long CheckedAt { get => Get("checked_at", 0L); set => Set("checked_at", JsonValue.Create(value)); }
 

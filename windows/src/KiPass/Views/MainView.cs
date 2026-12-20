@@ -202,6 +202,8 @@ internal sealed class MainView : Grid
 
     public void HideSwitcher() => switcher.Flyout.Hide();
 
+    public bool Editing => detail.Content is EditView;
+
     public string? CurrentEntryId => entry?.Id;
 
     void BuildSwitcher()

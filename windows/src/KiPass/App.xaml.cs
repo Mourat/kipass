@@ -53,14 +53,17 @@ public partial class App : Application
             var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\KiPassWinUI.Show");
             if (!first)
             {
-                show.Set();
+                // The start at sign-in must not pop the running copy's window up.
+                if (!cli.Contains("--hidden")) show.Set();
                 Environment.Exit(0);
             }
             var ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-            new Thread(() => { while (show.WaitOne()) ui.TryEnqueue(() => window?.Activate()); }) { IsBackground = true }.Start();
+            new Thread(() => { while (show.WaitOne()) ui.TryEnqueue(() => window?.ShowFromTray()); }) { IsBackground = true }.Start();
         }
         window = new MainWindow();
-        window.Activate();
+        // `--hidden`: the start at sign-in shows only the tray icon.
+        if (!TestRun && cli.Contains("--hidden")) { window.HideToTray(); Tray.Add(); }
+        else window.Activate();
         if (TestRun)
         {
             var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
@@ -197,6 +200,11 @@ internal static class SelfTest
             // Three wrong PINs forget every stored key.
             for (var n = 0; n < 3; n++) QuickUnlock.OpenWithPin("9999");
             Check(!QuickUnlock.PinSet && !QuickUnlock.Has(pathA) && !QuickUnlock.Has(pathB) && QuickUnlock.OpenWithPin("1234") == null, "three wrong pins forget both");
+            // Start at sign-in: the Run value is written under the test name and removed again.
+            Tray.SetAutostart(true);
+            Check(Tray.AutostartValue() is { } run && run.EndsWith(" --hidden"), "run value is written");
+            Tray.SetAutostart(false);
+            Check(Tray.AutostartValue() == null, "run value is removed");
             var hello = Wait(QuickUnlock.HelloAvailable());
 
             // Icons, strings, generator, updates.

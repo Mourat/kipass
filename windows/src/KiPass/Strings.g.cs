@@ -246,6 +246,13 @@ internal static partial class L
         ["choose_folder"] = ["Choose a folder", "Выбрать папку", "Choisir un dossier"],
         ["pin_add_text"] = ["Enter your PIN to add this database to the quick unlock.", "Введите PIN-код, чтобы добавить эту базу в быструю разблокировку.", "Saisissez votre code PIN pour ajouter cette base au déverrouillage rapide."],
         ["finish_editing"] = ["Save or cancel the entry first.", "Сначала сохраните или отмените запись.", "Enregistrez ou annulez d’abord l’entrée."],
+        ["minimize_to_tray"] = ["Minimise to the tray when closed", "Сворачивать в трей при закрытии", "Réduire dans la zone de notification à la fermeture"],
+        ["minimize_to_tray_text"] = ["The close button hides the window; KiPass keeps running next to the clock.", "Кнопка закрытия прячет окно, KiPass продолжает работать возле часов.", "Le bouton de fermeture masque la fenêtre ; KiPass reste actif près de l’horloge."],
+        ["start_with_windows"] = ["Start KiPass when I sign in", "Запускать KiPass при входе в Windows", "Lancer KiPass à l’ouverture de session"],
+        ["start_with_windows_text"] = ["Starts hidden in the tray; open the window from its icon.", "Запускается скрытно, в трее; окно открывается по значку.", "Démarre masqué dans la zone de notification ; ouvrez la fenêtre depuis son icône."],
+        ["window_section"] = ["Window and start", "Окно и запуск", "Fenêtre et démarrage"],
+        ["tray_show"] = ["Show KiPass", "Показать KiPass", "Afficher KiPass"],
+        ["tray_quit"] = ["Quit", "Выйти", "Quitter"],
         ["about_text"] = ["KeePass-compatible password manager.", "Менеджер паролей, совместимый с KeePass.", "Gestionnaire de mots de passe compatible avec KeePass."],
     };
 }

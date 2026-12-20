@@ -12,6 +12,7 @@ public sealed partial class MainWindow : Window
     readonly AppModel model = AppModel.I;
     MainView? main;
     DateTime? minimizedAt;
+    bool quitting;
     Microsoft.UI.Dispatching.DispatcherQueueTimer? clock, notice; // timers held only by a local are collected
 
     public MainWindow()
@@ -36,12 +37,49 @@ public sealed partial class MainWindow : Window
             var min = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
             minimizedAt = min ? DateTime.UtcNow : null;
         };
+        Tray.Attach(this);
+        if (Prefs.TrayOnClose && !App.TestRun) Tray.Add();
+        // Closing hides the window to the tray; Quit in the tray menu ends the program.
+        AppWindow.Closing += (_, a) =>
+        {
+            if (quitting || !Prefs.TrayOnClose || App.TestRun) return;
+            a.Cancel = true;
+            HideToTray();
+        };
         model.Locked += () => DispatcherQueue.TryEnqueue(ShowUnlock);
         clock = DispatcherQueue.CreateTimer();
         clock.Interval = TimeSpan.FromSeconds(1);
         clock.Tick += (_, _) => CheckLock();
         clock.Start();
         _ = Updates.CheckDaily();
+    }
+
+    /// A hidden window counts as a minimised one for the lock timers.
+    public void HideToTray()
+    {
+        minimizedAt = DateTime.UtcNow;
+        AppWindow.Hide();
+    }
+
+    public void ShowFromTray()
+    {
+        minimizedAt = null;
+        AppWindow.Show();
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p) p.Restore();
+        Activate();
+    }
+
+    public async void Quit()
+    {
+        // Open edits would be lost: ask first, as the Edit view does.
+        if (main?.Editing == true)
+        {
+            ShowFromTray();
+            if (!await Ui.Ask(L.T("discard_changes"), null, L.T("tray_quit"), accent: false)) return;
+        }
+        quitting = true;
+        Tray.Remove();
+        Application.Current.Exit();
     }
 
     public nint Hwnd => Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id);
@@ -230,6 +268,11 @@ public sealed partial class MainWindow : Window
         await Task.Delay(400);
         if (model.Root!.AllEntries().All(e => e.Title != "Example Mail")) failed.Add("first database did not come back");
         if (view.CurrentEntryId != mail.Id) failed.Add("the first database lost its selected entry");
+        // The tray icon and the hidden window: both calls must work, the window comes back.
+        await Step("tray", () => { Tray.Add(); HideToTray(); });
+        if (AppWindow.IsVisible) failed.Add("the window did not hide");
+        await Step("tray show", () => { ShowFromTray(); Tray.Remove(); });
+        if (!AppWindow.IsVisible) failed.Add("the window did not come back");
         model.Lock();
         if (model.Sessions.Count != 0 || model.Unlocked) failed.Add("lock left a database open");
         return failed.Count == 0 ? "ok 8 pages, 8 dialogs and 2 databases" : "fail " + string.Join("; ", failed);
