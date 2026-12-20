@@ -227,6 +227,8 @@ public sealed partial class MainWindow : Window
         Opened(false, null);
         var view = main!;
         var mail = model.Root!.AllEntries().First(e => e.Title == "Example Mail");
+        await Task.Delay(600);
+        if (view.RowGaps() is var gaps && gaps != 0) failed.Add($"list row has {gaps} points that do not hit the row");
         await Step("entry", () => view.ShowEntry(mail));
         foreach (var s in new[] { Special.Codes, Special.Expired, Special.Bin }) await Step(s.ToString(), () => view.GoSpecial(s));
         await Step("group", () => view.GoGroup(model.Root!.Groups.First()));

@@ -98,9 +98,9 @@ internal sealed class UnlockView : Grid
         var list = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, MaxHeight = 232 };
         foreach (var r in known)
         {
-            var text = new StackPanel { Spacing = 0, Children = { new TextBlock { Text = Prefs.Label(r), Style = Ui.Style(AppModel.Same(r, model.DbPath) ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis }, Ui.Hint(Path.GetDirectoryName(r) ?? "") } };
+            var text = new StackPanel { Spacing = 0, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = { new TextBlock { Text = Prefs.Label(r), Style = Ui.Style(AppModel.Same(r, model.DbPath) ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis }, Ui.Hint(Path.GetDirectoryName(r) ?? "") } };
             ((TextBlock)text.Children[1]).TextTrimming = TextTrimming.CharacterEllipsis;
-            var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(4, 6, 4, 6) };
+            var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(4, 6, 4, 6), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.Children.Add(text);

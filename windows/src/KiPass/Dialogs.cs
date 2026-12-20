@@ -133,8 +133,8 @@ internal static class Dialogs
         var list = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, Height = 380, Width = 380 };
         foreach (var (g, depth) in root.Lines())
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(16 * Math.Min(depth, 5), 0, 0, 0), Children = { Ui.Badge(g.Icon, 32, Ui.TintOf(g.Name)), new TextBlock { Text = g == root ? L.T("all_entries") : g.Name, VerticalAlignment = VerticalAlignment.Center } } };
-            list.Items.Add(new ListViewItem { Content = row, Tag = g });
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(16 * Math.Min(depth, 5), 0, 0, 0), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = { Ui.Badge(g.Icon, 32, Ui.TintOf(g.Name)), new TextBlock { Text = g == root ? L.T("all_entries") : g.Name, VerticalAlignment = VerticalAlignment.Center } } };
+            list.Items.Add(new ListViewItem { Content = row, Tag = g, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         }
         list.ItemClick += (_, a) => { chosen = (Group)((ListViewItem)a.ClickedItem).Tag; d.Hide(); };
         d.Content = list;

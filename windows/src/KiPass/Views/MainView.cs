@@ -17,7 +17,7 @@ internal sealed class MainView : Grid
     readonly TextBlock title = new() { Style = Ui.Style("SubtitleTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     readonly AutoSuggestBox search = new() { PlaceholderText = L.T("search"), QueryIcon = new SymbolIcon(Symbol.Find) };
     readonly ListView list = new() { SelectionMode = ListViewSelectionMode.Single };
-    readonly TextBlock empty = Ui.Hint("", 14);
+    readonly TextBlock empty = Ui.Hint("", 14); // lies over the list: it must not take the mouse
     readonly ContentControl detail = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     readonly Button newEntry = new() { HorizontalAlignment = HorizontalAlignment.Right };
     readonly Button emptyBin = new() { Content = L.T("empty_bin"), HorizontalAlignment = HorizontalAlignment.Right };
@@ -125,6 +125,7 @@ internal sealed class MainView : Grid
         };
         var body = new Grid { Children = { list, empty } };
         empty.Margin = new Thickness(24, 16, 24, 0);
+        empty.IsHitTestVisible = false;
         empty.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetRow(body, 2);
         listPane.Children.Add(body);
@@ -201,6 +202,24 @@ internal sealed class MainView : Grid
     public void ShowSwitcher() => switcher.Flyout.ShowAt(switcher);
 
     public void HideSwitcher() => switcher.Flyout.Hide();
+
+    /// For the tests: points across the first row of the list that do not land on the row (or something inside it).
+    public int RowGaps()
+    {
+        if (list.Items.FirstOrDefault() is not ListViewItem item || item.ActualWidth == 0) return -1;
+        var root = XamlRoot.Content;
+        var origin = item.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(0, 0));
+        var gaps = 0;
+        foreach (var fx in new[] { 0.03, 0.2, 0.45, 0.7, 0.8, 0.97 })
+            foreach (var fy in new[] { 0.2, 0.5, 0.8 })
+            {
+                var hit = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(new Windows.Foundation.Point(origin.X + item.ActualWidth * fx, origin.Y + item.ActualHeight * fy), root).FirstOrDefault();
+                DependencyObject? up = hit;
+                while (up != null && !ReferenceEquals(up, item)) up = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(up);
+                if (up == null) gaps++;
+            }
+        return gaps;
+    }
 
     public bool Editing => detail.Content is EditView;
 
@@ -364,12 +383,13 @@ internal sealed class MainView : Grid
     UIElement Row(Entry e)
     {
         var expired = e.Expiry != null && e.Expiry < AppModel.Now();
-        var grid = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 4, 0, 4) };
+        // A null background is not hit-testable: the gaps of the row would not react to the mouse.
+        var grid = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 4, 0, 4), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(Ui.Badge(e.Icon, 40, Ui.TintOf(e.Title)));
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         text.Children.Add(new TextBlock { Text = e.Title.Length > 0 ? e.Title : L.T("no_title"), TextTrimming = TextTrimming.CharacterEllipsis });
         var second = expired ? $"{L.T("expired")}: {Ui.Date(e.Expiry!.Value)}" : e.User;
         if (second.Length > 0) text.Children.Add(Ui.Hint(second));
@@ -386,7 +406,7 @@ internal sealed class MainView : Grid
             b.Click += (_, _) => Pasteboard.Copy(model.Db!.Totp(e.Id, AppModel.Now())?.Code ?? "", true);
             button = b;
         }
-        else if (special == Special.Bin) button = new Border();
+        else if (special == Special.Bin) button = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         else button = Ui.IconButton(Ui.Copy, L.T("copy_password"), () => Pasteboard.Copy(model.Db!.Value(e.Id, "Password") ?? "", true));
         Grid.SetColumn(button, 2);
         grid.Children.Add(button);
