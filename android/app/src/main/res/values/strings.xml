@@ -212,7 +212,7 @@
     <string name="new_database">Create a new database</string>
     <string name="new_database_text">Remember the master password: without it the database cannot be opened.</string>
     <string name="icons_by_meaning">Icons by meaning</string>
-    <string name="icons_keepass">Standard icons</string>
+    <string name="icons_keepass">More icons</string>
     <string name="saving">Saving…</string>
     <string name="about">About</string>
     <string name="create_agents">Create agents\' database</string>

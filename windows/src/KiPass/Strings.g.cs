@@ -217,7 +217,7 @@ internal static partial class L
         ["new_database"] = ["Create a new database", "Создать новую базу", "Créer une nouvelle base"],
         ["new_database_text"] = ["Remember the master password: without it the database cannot be opened.", "Запомните мастер-пароль: без него базу не открыть.", "Retenez le mot de passe maître : sans lui, la base ne s'ouvre pas."],
         ["icons_by_meaning"] = ["Icons by meaning", "Значки по смыслу", "Icônes par thème"],
-        ["icons_keepass"] = ["Standard icons", "Стандартные значки", "Icônes standard"],
+        ["icons_keepass"] = ["More icons", "Остальные значки", "Autres icônes"],
         ["saving"] = ["Saving…", "Сохраняется…", "Enregistrement…"],
         ["about"] = ["About", "О программе", "À propos"],
         ["create_agents"] = ["Create agents' database", "Создать базу для агентов", "Créer une base pour les agents"],
