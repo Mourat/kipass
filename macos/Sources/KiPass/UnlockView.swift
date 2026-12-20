@@ -11,6 +11,8 @@ struct UnlockView: View {
     @State var error = ""
     @State var usePassword = false
     @State var working = false
+    enum Field { case pin, password }
+    @FocusState var focus: Field?
     /// Tests must not wait for a person at the Touch ID prompt.
     var automatic = true
 
@@ -32,9 +34,21 @@ struct UnlockView: View {
             .frame(maxWidth: .infinity, minHeight: 520)
         }
         .onAppear {
+            focusField()
             if automatic && quickReady && model.quick.touchIDSet && !usePassword { Task { await openWithTouchID() } }
         }
-        .onChange(of: model.target?.path) { _ in usePassword = false; error = ""; pin = "" }
+        .onChange(of: model.target?.path) { _ in usePassword = false; error = ""; pin = ""; focusField() }
+        .onChange(of: usePassword) { _ in focusField() }
+        // Reopened from the menu bar or the Dock: the field is ready again.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in focusField() }
+    }
+
+    /// Typing starts at once: the PIN field, or the master password field when that view is shown.
+    func focusField() {
+        guard target != nil else { return }
+        let want: Field = quickReady && model.quick.pinSet && !usePassword ? .pin : .password
+        // The field exists only after the view is laid out.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { focus = want }
     }
 
     var welcome: some View {
@@ -51,6 +65,7 @@ struct UnlockView: View {
         if quickReady && model.quick.pinSet && !usePassword {
             SecureField(L.t("pin_enter"), text: $pin)
                 .textFieldStyle(.roundedBorder).controlSize(.large).multilineTextAlignment(.center)
+                .focused($focus, equals: .pin)
                 .onChange(of: pin) { v in
                     pin = String(v.filter(\.isNumber).prefix(model.quick.pinLength))
                     if pin.count == model.quick.pinLength { Task { await openWithPin() } }
@@ -62,6 +77,7 @@ struct UnlockView: View {
             keyFileRow
             SecureField(L.t("master_password"), text: $password)
                 .textFieldStyle(.roundedBorder).controlSize(.large)
+                .focused($focus, equals: .password)
                 .onSubmit { Task { await openWithPassword() } }
                 .onChange(of: password) { _ in model.touch() }
             errorText

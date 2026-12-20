@@ -148,8 +148,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         if window == nil {
             let w = makeWindow(model: model, session: session)
-            w.setFrameAutosaveName("main")
-            if w.frame.origin == .zero { w.center() }
+            // AppKit saves the frame on every move and resize and restores it here; the window object stays alive
+            // when closed, so reopening from the menu bar keeps it too.
+            let restored = w.setFrameAutosaveName("main")
+            // A saved frame can lie on a screen that is gone: then the window goes to the middle of the main screen.
+            let visible = NSScreen.screens.contains { $0.visibleFrame.intersects(w.frame.insetBy(dx: 60, dy: 60)) }
+            if !restored || !visible || w.frame.origin == .zero { w.center() }
             window = w
         }
         window?.makeKeyAndOrderFront(nil)

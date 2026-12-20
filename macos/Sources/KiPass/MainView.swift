@@ -1,3 +1,4 @@
+import AppKit
 import KiPassKit
 import SwiftUI
 
@@ -86,6 +87,10 @@ struct MainView: View {
             EntryList().navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 460)
         } detail: {
             Detail()
+        }
+        .onAppear {
+            // After an unlock the search field takes the keys, so the user can type a title at once.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focusSearchField() }
         }
         .toolbar {
             ToolbarItemGroup {
@@ -242,4 +247,16 @@ struct Detail: View {
             Text(L.t("select_entry")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+}
+
+/// Puts the cursor in the search field of the key window (a toolbar search field, found in the window's view tree).
+@MainActor
+func focusSearchField() {
+    guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible), let root = window.contentView?.superview else { return }
+    func find(_ v: NSView) -> NSSearchField? {
+        if let f = v as? NSSearchField { return f }
+        for s in v.subviews { if let f = find(s) { return f } }
+        return nil
+    }
+    if let field = find(root) { window.makeFirstResponder(field) }
 }
