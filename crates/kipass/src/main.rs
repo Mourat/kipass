@@ -19,6 +19,7 @@ mod otpform;
 mod prompt;
 mod settings;
 mod strings;
+mod tray;
 mod update;
 
 use crate::strings::tr;
@@ -40,10 +41,13 @@ fn main() -> glib::ExitCode {
     // Global auto-type: a GNOME keyboard shortcut runs `kipass --auto-type`. That process reads the
     // active window's title and hands it to the running KiPass, or starts KiPass with it.
     app.add_main_option("auto-type", glib::Char::from(b'a'), glib::OptionFlags::NONE, glib::OptionArg::None, "Auto-type into the active window", None);
+    app.add_main_option("hidden", glib::Char::from(0), glib::OptionFlags::NONE, glib::OptionArg::None, "Start without a window, in the tray", None);
+    let hidden: Rc<Cell<bool>> = Rc::default();
     let started_for: Rc<RefCell<Option<Option<String>>>> = Rc::default();
     {
-        let started_for = started_for.clone();
+        let (started_for, hidden) = (started_for.clone(), hidden.clone());
         app.connect_handle_local_options(move |app, opts| {
+            hidden.set(opts.contains("hidden"));
             if !opts.contains("auto-type") {
                 return std::ops::ControlFlow::Continue(());
             }
@@ -71,11 +75,22 @@ fn main() -> glib::ExitCode {
         let ui = ui.clone();
         app.connect_activate(move |app| {
             if let Some(ui) = ui.borrow().as_ref() {
-                return ui.win.present();
+                // A second autostart launch must not pop the window up.
+                return if hidden.get() { () } else { ui.win.present() };
             }
             let new = Ui::new(app);
             *ui.borrow_mut() = Some(new.clone());
+            if hidden.get() {
+                new.sync_tray();
+                // Without a tray the program would be invisible and unreachable: show it minimised instead.
+                if !new.tray_alive() {
+                    new.win.present();
+                    new.win.minimize();
+                }
+                return;
+            }
             new.win.present();
+            new.sync_tray();
             if let Some(title) = started_for.borrow_mut().take() {
                 return new.global_autotype(title);
             }
@@ -90,6 +105,7 @@ fn main() -> glib::ExitCode {
         app.connect_open(move |app, files, _| {
             let ui = ui.borrow_mut().get_or_insert_with(|| Ui::new(app)).clone();
             ui.win.present();
+            ui.sync_tray();
             if let Some(p) = files.first().and_then(|f| f.path()) {
                 ui.open_file(p);
             }
@@ -175,6 +191,21 @@ fn main() -> glib::ExitCode {
                     }
                     if let Some(a) = devtest::env("KIPASS_DEV_ACTION") {
                         gtk::prelude::ActionGroupExt::activate_action(&ui.win, &a, None);
+                    }
+                    if let Some(spec) = devtest::env("KIPASS_DEV_SETTING") {
+                        // "label=on|off": toggle that option in the open settings dialog and press OK.
+                        if let Some((l, v)) = spec.split_once('=') {
+                            let (l, v) = (l.to_string(), v == "on");
+                            glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || devtest::settings_set(&l, v));
+                        }
+                    }
+                    if let Some(s) = devtest::env("KIPASS_DEV_CLOSE") {
+                        // After s seconds: close the window and report whether it is still there.
+                        let ui = ui.clone();
+                        glib::timeout_add_local_once(std::time::Duration::from_secs(s.parse().unwrap_or(1)), move || {
+                            ui.win.close();
+                            eprintln!("DEV after close: visible={} tray={}", ui.win.is_visible(), ui.tray_alive());
+                        });
                     }
                     if let Some(path) = devtest::env("KIPASS_DEV_DIALOG_SHOT") {
                         glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
@@ -274,6 +305,10 @@ struct Ui {
     clip_gen: Cell<u32>,
     /// Set once the user has decided about unsaved changes, so closing the window goes through.
     force_close: Cell<bool>,
+    /// The tray icon, when it runs; closing the window hides it only while this is alive.
+    tray: RefCell<Option<ksni::blocking::Handle<tray::KiTray>>>,
+    /// Set by Quit so that the close request is not turned into "hide to the tray".
+    quitting: Cell<bool>,
     /// Show passwords in the list and the details instead of asterisks (Ctrl+H, as in KeePass).
     show_passwords: Cell<bool>,
     settings: RefCell<settings::Settings>,
@@ -436,6 +471,8 @@ impl Ui {
             update_version: RefCell::default(),
             clip_gen: Cell::new(0),
             force_close: Cell::new(false),
+            tray: RefCell::default(),
+            quitting: Cell::new(false),
             show_passwords: Cell::new(false),
             settings: RefCell::new(settings::Settings::load()),
             last_input: Cell::new(glib::monotonic_time() / 1_000_000),
@@ -545,7 +582,7 @@ impl Ui {
         add("m_menuGroupAdd", Box::new(|ui| ui.add_group())).set_enabled(false);
         add("m_menuGroupEdit", Box::new(|ui| ui.edit_group())).set_enabled(false);
         add("m_menuGroupDelete", Box::new(|ui| ui.delete_group())).set_enabled(false);
-        add("m_menuFileExit", Box::new(|ui| ui.win.close()));
+        add("m_menuFileExit", Box::new(|ui| ui.quit()));
         add("m_menuFileLock", Box::new(|ui| ui.toggle_lock(true))).set_enabled(false);
         add("m_menuEntryCopyUserName", Box::new(|ui| ui.copy_field("UserName", false))).set_enabled(false);
         add("m_menuEntryCopyPassword", Box::new(|ui| ui.copy_field("Password", true))).set_enabled(false);
@@ -561,7 +598,9 @@ impl Ui {
             let u = ui.clone();
             settings::show(ui.win.upcast_ref(), &ui.settings.borrow(), move |s| {
                 s.save();
+                settings::set_autostart(s.autostart);
                 *u.settings.borrow_mut() = s;
+                u.sync_tray();
             });
         }));
         add("toggle-passwords", Box::new(|ui| {
@@ -666,6 +705,12 @@ impl Ui {
         let ui = Rc::downgrade(self);
         self.win.connect_close_request(move |_| {
             let Some(ui) = ui.upgrade() else { return glib::Propagation::Proceed };
+            let quitting = ui.quitting.replace(false);
+            if !quitting && !ui.force_close.get() && ui.settings.borrow().tray && ui.tray_alive() {
+                // Leaving the app: the idle timer keeps counting and locks as if the window were in the background.
+                ui.win.set_visible(false);
+                return glib::Propagation::Stop;
+            }
             if ui.force_close.get() || !ui.any_dirty() {
                 ui.clear_clipboard();
                 return glib::Propagation::Proceed;
@@ -1936,6 +1981,56 @@ impl Ui {
                     }
                 }
             });
+        });
+    }
+
+    fn tray_alive(&self) -> bool {
+        self.tray.borrow().as_ref().is_some_and(|h| !h.is_closed())
+    }
+
+    /// Quit for real, asking about unsaved changes (the window is shown first so the question can be seen).
+    fn quit(&self) {
+        self.quitting.set(true);
+        self.win.present();
+        self.win.close();
+    }
+
+    /// Start or stop the tray icon to match the setting. No tray host: nothing runs and closing quits.
+    fn sync_tray(self: &Rc<Self>) {
+        let want = self.settings.borrow().tray;
+        if !want {
+            if let Some(h) = self.tray.borrow_mut().take() {
+                h.shutdown();
+            }
+            return;
+        }
+        if self.tray_alive() {
+            return;
+        }
+        let labels = [tr("Show KiPass"), tr("Lock"), tr("Quit")];
+        let Ok((handle, rx)) = tray::spawn(labels) else { return };
+        *self.tray.borrow_mut() = Some(handle);
+        // shortcut: polling, the tray thread cannot wake the GTK loop without extra plumbing; fine at this rate.
+        let ui = Rc::downgrade(self);
+        glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+            let Some(ui) = ui.upgrade() else { return glib::ControlFlow::Break };
+            loop {
+                let cmd = match rx.try_recv() {
+                    Ok(c) => c,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    // The tray was stopped and replaced: this loop belongs to the old one.
+                    Err(_) => return glib::ControlFlow::Break,
+                };
+                match cmd {
+                    tray::Cmd::Toggle if ui.win.is_visible() => ui.win.set_visible(false),
+                    tray::Cmd::Toggle | tray::Cmd::Show => ui.win.present(),
+                    // Not asking for the key now: the prompt would pop up from nowhere.
+                    tray::Cmd::Lock if ui.open.borrow().is_some() => ui.toggle_lock(false),
+                    tray::Cmd::Lock => {}
+                    tray::Cmd::Quit => ui.quit(),
+                }
+            }
+            if ui.tray.borrow().is_some() { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
         });
     }
 

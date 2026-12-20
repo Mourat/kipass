@@ -1,6 +1,6 @@
 //! Program options, kept in ~/.config/kipass/kipass.ini, and the Options window.
 
-use crate::strings;
+use crate::strings::{self, tr};
 use gtk4::{self as gtk, glib, prelude::*};
 use std::path::PathBuf;
 
@@ -21,11 +21,15 @@ pub struct Settings {
     pub autotype_token: Option<String>,
     /// Look for a newer release on GitHub when KiPass starts.
     pub check_updates: bool,
+    /// Closing the window hides it to the tray icon instead of quitting.
+    pub tray: bool,
+    /// Start at login (XDG autostart), without a window.
+    pub autostart: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, databases: vec![], agents: vec![], autotype_token: None, check_updates: true }
+        Settings { clip_secs: 12, lock_secs: 300, open_last: true, last_file: None, databases: vec![], agents: vec![], autotype_token: None, check_updates: true, tray: true, autostart: false }
     }
 }
 
@@ -59,6 +63,8 @@ impl Settings {
             last_file,
             autotype_token: kf.string(GROUP, "AutoTypeToken").ok().filter(|s| !s.is_empty()).map(String::from),
             check_updates: kf.boolean(GROUP, "CheckForUpdates").unwrap_or(d.check_updates),
+            tray: kf.boolean(GROUP, "MinimiseToTray").unwrap_or(d.tray),
+            autostart: kf.boolean(GROUP, "StartAtLogin").unwrap_or(d.autostart),
         }
     }
 
@@ -89,6 +95,8 @@ impl Settings {
         kf.set_string(GROUP, "AgentsDatabases", &list(&self.agents));
         kf.set_string(GROUP, "AutoTypeToken", self.autotype_token.as_deref().unwrap_or(""));
         kf.set_boolean(GROUP, "CheckForUpdates", self.check_updates);
+        kf.set_boolean(GROUP, "MinimiseToTray", self.tray);
+        kf.set_boolean(GROUP, "StartAtLogin", self.autostart);
         let f = file();
         if let Some(dir) = f.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -96,6 +104,30 @@ impl Settings {
         // Losing the options is not worth bothering the user with an error dialog.
         let _ = kf.save_to_file(&f);
     }
+}
+
+fn autostart_file() -> PathBuf {
+    glib::user_config_dir().join("autostart").join("kipass.desktop")
+}
+
+fn autostart_entry(exe: &str) -> String {
+    // The Exec value is quoted so that a path with spaces survives; `"` and `\` are escaped as the spec asks.
+    let q = exe.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("[Desktop Entry]\nType=Application\nName=KiPass\nIcon=dialog-password\nExec=\"{q}\" --hidden\nX-GNOME-Autostart-enabled=true\n")
+}
+
+/// Write or remove the XDG autostart entry that starts this program without a window.
+pub fn set_autostart(on: bool) {
+    let f = autostart_file();
+    if !on {
+        let _ = std::fs::remove_file(f);
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    if let Some(dir) = f.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(f, autostart_entry(&exe.to_string_lossy()));
 }
 
 pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'static) {
@@ -114,6 +146,11 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
     let updates = gtk::CheckButton::with_label(&strings::plain("KPRes.CheckForUpdAtStart", "Check for updates at startup").replace("KeePass", "KiPass"));
     updates.set_active(cur.check_updates);
 
+    let tray = gtk::CheckButton::with_label(tr("Minimise to the tray when closed"));
+    tray.set_active(cur.tray);
+    let autostart = gtk::CheckButton::with_label(tr("Start KiPass when I log in"));
+    autostart.set_active(cur.autostart);
+
     let l = gtk::Label::builder().label(strings::plain("KPRes.ClipboardClearTime", "Clear the clipboard after (s)")).xalign(0.0).build();
     grid.attach(&l, 0, 0, 1, 1);
     grid.attach(&clip, 1, 0, 1, 1);
@@ -121,6 +158,8 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
     grid.attach(&lock, 1, 1, 1, 1);
     grid.attach(&open_last, 0, 2, 2, 1);
     grid.attach(&updates, 0, 3, 2, 1);
+    grid.attach(&tray, 0, 4, 2, 1);
+    grid.attach(&autostart, 0, 5, 2, 1);
 
     let ok = gtk::Button::with_label(&strings::plain("OptionsForm.m_btnOK", "OK"));
     ok.add_css_class("suggested-action");
@@ -130,7 +169,7 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
     buttons.set_margin_top(6);
     buttons.append(&ok);
     buttons.append(&cancel);
-    grid.attach(&buttons, 0, 4, 2, 1);
+    grid.attach(&buttons, 0, 6, 2, 1);
     win.set_child(Some(&grid));
     win.set_default_widget(Some(&ok));
     {
@@ -149,6 +188,8 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
                 last_file: cur.last_file.clone(),
                 autotype_token: cur.autotype_token.clone(),
                 check_updates: updates.is_active(),
+                tray: tray.is_active(),
+                autostart: autostart.is_active(),
             });
             win.close();
         });
@@ -159,6 +200,12 @@ pub fn show(parent: &gtk::Window, cur: &Settings, on_ok: impl Fn(Settings) + 'st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autostart_entry_quotes_the_path() {
+        let e = autostart_entry("/home/a b/kipass");
+        assert!(e.contains("Exec=\"/home/a b/kipass\" --hidden\n"));
+    }
 
     #[test]
     fn remembered_databases_come_first_and_keep_their_label() {

@@ -193,3 +193,8 @@ for agents	для агентов	pour les agents
 Open another database...	Открыть другую базу...	Ouvrir une autre base...
 Open another file...	Открыть другой файл...	Ouvrir un autre fichier...
 Icons: Material Symbols by Google (Apache License 2.0).	Значки: Material Symbols от Google (лицензия Apache 2.0).	Icônes : Material Symbols de Google (licence Apache 2.0).
+Minimise to the tray when closed	Сворачивать в трей при закрытии	Réduire dans la zone de notification à la fermeture
+Start KiPass when I log in	Запускать KiPass при входе в систему	Lancer KiPass à l'ouverture de session
+Show KiPass	Показать KiPass	Afficher KiPass
+Lock	Заблокировать	Verrouiller
+Quit	Выйти	Quitter

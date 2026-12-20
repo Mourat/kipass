@@ -49,3 +49,31 @@ pub fn demo(path: &str, kind: &str) {
     }
     db.save_to(&key, std::path::Path::new(path)).unwrap();
 }
+
+/// Every widget below `w`, depth first.
+pub fn descendants(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        out.push(x.clone());
+        descendants(&x, out);
+        c = x.next_sibling();
+    }
+}
+
+/// In the open settings dialog: set the check box with this label and press OK.
+pub fn settings_set(label: &str, on: bool) {
+    let tops = gtk::Window::list_toplevels();
+    let Some(d) = tops.iter().find(|w| w.is::<gtk::Window>() && !w.is::<gtk::ApplicationWindow>() && w.is_visible()) else { return };
+    let mut all = Vec::new();
+    descendants(d.upcast_ref(), &mut all);
+    for w in &all {
+        if let Some(c) = w.downcast_ref::<gtk::CheckButton>().filter(|c| c.label().as_deref() == Some(label)) {
+            c.set_active(on);
+        }
+    }
+    for w in &all {
+        if let Some(b) = w.downcast_ref::<gtk::Button>().filter(|b| b.has_css_class("suggested-action")) {
+            b.emit_clicked();
+        }
+    }
+}
