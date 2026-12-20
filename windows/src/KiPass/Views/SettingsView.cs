@@ -171,7 +171,8 @@ internal sealed class SettingsView : UserControl
         try
         {
             var keyFile = model.KeyFilePath == "" ? null : File.ReadAllBytes(model.KeyFilePath);
-            next = await Task.Run(() => KipassCoreMethods.MakeKey(one.Password, keyFile));
+            var typed = one.Password; // read on the UI thread
+            next = await Task.Run(() => KipassCoreMethods.MakeKey(typed, keyFile));
         }
         catch { model.Say(L.T("error_key_file")); return; }
         var ok = await model.Change((b, k) => KipassCoreMethods.ChangeKey(b, k, next, AppModel.Now()), next);

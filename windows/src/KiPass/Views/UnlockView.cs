@@ -34,6 +34,10 @@ internal sealed class UnlockView : Grid
         };
     }
 
+    /// For the tests: types into the PIN box, as a person does.
+    public void TypePin(string text) => pin.Password = text;
+    public bool ShowsError => error.Text != "";
+
     static bool Quick => Prefs.QuickUnlock;
 
     void Build()
@@ -208,7 +212,8 @@ internal sealed class UnlockView : Grid
     {
         if (working) return;
         Working(true);
-        var secret = await Task.Run(() => QuickUnlock.OpenWithPin(pin.Password));
+        var typed = pin.Password; // a control may only be read on the UI thread, not inside Task.Run
+        var secret = await Task.Run(() => QuickUnlock.OpenWithPin(typed));
         var problem = secret != null ? await OpenStored(secret) : QuickUnlock.PinSet ? null : "pin_gone";
         Working(false);
         // Another stored database may be open although this one failed: show what is open.

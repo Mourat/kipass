@@ -275,6 +275,28 @@ public sealed partial class MainWindow : Window
         if (!AppWindow.IsVisible) failed.Add("the window did not come back");
         model.Lock();
         if (model.Sessions.Count != 0 || model.Unlocked) failed.Add("lock left a database open");
+
+        // The PIN through the real unlock page: a wrong one, then the right one (test settings and test Locker resource only).
+        model.Choose(demo, "");
+        problem = await model.Open(Demo.Password);
+        if (problem != null) failed.Add("open for pin: " + problem);
+        QuickUnlock.SetPin("1234");
+        model.Lock();
+        model.Choose(demo, "");
+        ShowUnlock();
+        await Task.Delay(600);
+        if (Host.Content is not UnlockView page) failed.Add("no unlock page");
+        else
+        {
+            page.TypePin("0000");
+            await Task.Delay(2500);
+            if (!page.ShowsError || model.Unlocked) failed.Add("a wrong pin was not refused");
+            page.TypePin("1234");
+            await Task.Delay(4000);
+            if (!model.Unlocked || Host.Content is not MainView) failed.Add("the right pin did not open the database");
+        }
+        model.Lock();
+        QuickUnlock.Forget();
         return failed.Count == 0 ? "ok 8 pages, 8 dialogs and 2 databases" : "fail " + string.Join("; ", failed);
     }
 }

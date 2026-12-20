@@ -24,12 +24,10 @@ public partial class App : Application
             Environment.Exit(0);
         }
         InitializeComponent();
-        // A crash leaves its stack here, so it can be read over SSH.
-        UnhandledException += (_, e) =>
-        {
-            Directory.CreateDirectory(Prefs.Dir);
-            File.AppendAllText(Path.Combine(Prefs.Dir, "windows-error.log"), $"{DateTime.Now:s} {e.Exception}\n\n");
-        };
+        // A crash leaves its stack in crash.log, so it can be read over SSH. Only exception text: no passwords, PINs or database content.
+        UnhandledException += (_, e) => CrashLog.Write("xaml", e.Exception, e.Message);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => CrashLog.Write("domain", e.ExceptionObject as Exception, null);
+        TaskScheduler.UnobservedTaskException += (_, e) => CrashLog.Write("task", e.Exception, null);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -77,6 +75,20 @@ public partial class App : Application
                 Exit();
             });
         }
+    }
+}
+
+/// Writes unhandled exceptions, with inner exceptions and stacks, to `%LOCALAPPDATA%\KiPass\crash.log`.
+internal static class CrashLog
+{
+    public static void Write(string source, Exception? e, string? message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Prefs.Dir);
+            File.AppendAllText(Path.Combine(Prefs.Dir, "crash.log"), $"{DateTime.Now:s} {source} v{Updates.Current} {message}\n{e}\n\n");
+        }
+        catch { }
     }
 }
 

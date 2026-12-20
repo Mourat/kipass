@@ -12,7 +12,7 @@
     <!-- Everything ships with the app: no .NET or Windows App Runtime install on the user's PC. -->
     <SelfContained>true</SelfContained>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <Version>0.2.3</Version>
+    <Version>0.2.4</Version>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
     <WindowsPackageType>None</WindowsPackageType>
