@@ -281,3 +281,13 @@ fn a_saved_key_opens_the_database() {
     assert!(Database::open(&data, &CompositeKey::from_bytes(&saved[..32]).unwrap()).is_err());
     assert!(CompositeKey::from_bytes(&saved[..40]).is_err() && CompositeKey::from_bytes(&[]).is_err());
 }
+
+#[test]
+fn a_named_custom_icon_is_added_once_and_survives_save() {
+    let mut db = fresh(4);
+    let a = db.custom_icon_named("kipass:mail", || b"\x89PNGone".to_vec()).unwrap();
+    let b = db.custom_icon_named("kipass:mail", || panic!("must reuse")).unwrap();
+    assert_eq!(a, b);
+    assert_eq!(reopen(&db).custom_icon_png(&a).unwrap(), b"\x89PNGone");
+    assert_eq!(reopen(&db).custom_icon_name(&a).unwrap(), "kipass:mail");
+}

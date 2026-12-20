@@ -20,6 +20,8 @@ pub struct Args {
     pub files: Vec<(String, Vec<u8>)>,
     /// The auto-type sequence the entry gets from its group (or the default one).
     pub inherited_sequence: String,
+    /// New entry: the icon follows the title and the address until the user picks one.
+    pub follow_title: bool,
 }
 
 /// Attachments after editing: name and new data, or `None` for a file kept unchanged.
@@ -188,16 +190,47 @@ pub fn show(parent: &gtk::Window, args: Args, on_ok: impl Fn(Entry, Files) + 'st
     grid.attach(&err, 0, 8, 4, 1);
     notebook.append_page(&grid, Some(&gtk::Label::new(Some(&strings::plain("PwEntryForm.m_tabEntry", "General")))));
 
-    {
-        let (win, icon_id, custom_icon, icon_btn) = (win.clone(), icon_id.clone(), custom_icon.clone(), icon_btn.clone());
-        icon_btn.clone().connect_clicked(move |_| {
-            let (icon_id, custom_icon, icon_btn) = (icon_id.clone(), custom_icon.clone(), icon_btn.clone());
-            iconpick::show(&win, icon_id.get(), move |id| {
+    // A symbol of the KiPass set is held as the custom icon "kipass:<name>"; the caller turns it into a database icon.
+    let set_icon = {
+        let (icon_id, custom_icon, icon_btn) = (icon_id.clone(), custom_icon.clone(), icon_btn.clone());
+        let default_id = orig.icon_id;
+        Rc::new(move |pick: Option<iconpick::Pick>| match pick {
+            Some(iconpick::Pick::Own(n)) => {
+                *custom_icon.borrow_mut() = Some(format!("kipass:{n}"));
+                icon_btn.set_child(Some(&iconpick::own_image(n)));
+            }
+            other => {
+                let id = if let Some(iconpick::Pick::Standard(id)) = other { id } else { default_id };
                 icon_id.set(id);
                 *custom_icon.borrow_mut() = None; // a standard icon replaces a custom one
                 icon_btn.set_child(Some(&iconpick::image(id)));
+            }
+        })
+    };
+    let manual = Rc::new(Cell::new(false));
+    {
+        let (win, icon_id, custom_icon, title, set_icon, manual) = (win.clone(), icon_id.clone(), custom_icon.clone(), title.clone(), set_icon.clone(), manual.clone());
+        icon_btn.connect_clicked(move |_| {
+            let (set_icon, manual) = (set_icon.clone(), manual.clone());
+            let current = if custom_icon.borrow().is_some() { None } else { Some(icon_id.get()) };
+            iconpick::show(&win, current, &title.text(), move |p| {
+                manual.set(true);
+                set_icon(Some(p));
             });
         });
+    }
+    if args.follow_title {
+        let follow = {
+            let (title, url) = (title.clone(), url.clone());
+            move |_: &gtk::Entry| {
+                if !manual.get() {
+                    let first = kdbx::iconhint::suggest(&format!("{} {}", title.text(), url.text()), 1).first().copied();
+                    set_icon(first.map(iconpick::Pick::Own));
+                }
+            }
+        };
+        title.connect_changed(follow.clone());
+        url.connect_changed(follow);
     }
 
     // ---- Advanced tab: extra string fields and attachments

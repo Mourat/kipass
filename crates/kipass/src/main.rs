@@ -189,7 +189,7 @@ fn main() -> glib::ExitCode {
                         ui.move_to(false, uuid, last);
                     }
                     if devtest::env("KIPASS_DEV_ICONPICK").is_some() {
-                        iconpick::show(ui.win.upcast_ref(), 3, |_| {});
+                        iconpick::show(ui.win.upcast_ref(), Some(3), "mail", |_| {});
                     }
                     if devtest::env("KIPASS_DEV_OTPFORM").is_some() {
                         otpform::show(ui.win.upcast_ref(), kdbx::otp::Totp::from_uri("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), |_| {});
@@ -1054,9 +1054,10 @@ impl Ui {
             (o.db.new_entry(), o.groups.iter().find(|g| g.uuid == group).map(|g| g.name.clone()).unwrap_or_default())
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Add Entry"), entry, group_name, custom_icon: None, history: vec![], files: vec![], inherited_sequence: kdbx::autotype::DEFAULT_SEQUENCE.into() }, move |e, files| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.AddEntry", "Add Entry"), entry, group_name, custom_icon: None, history: vec![], files: vec![], inherited_sequence: kdbx::autotype::DEFAULT_SEQUENCE.into(), follow_title: true }, move |mut e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
+                resolve_own_icon(db, &mut e.custom_icon)?;
                 let uuid = db.add_entry(&g, &e, now)?;
                 if !files.is_empty() {
                     db.set_attachments(&uuid, &files, false, now)?;
@@ -1082,9 +1083,10 @@ impl Ui {
             (e, o.groups[gi].name.clone(), o.groups[gi].uuid.clone(), ci, h, files, inherited)
         };
         let ui = self.clone();
-        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", tr("Edit Entry")), entry, group_name, custom_icon, history, files, inherited_sequence }, move |e, files| {
+        entryform::show(self.win.upcast_ref(), entryform::Args { title: strings::plain("KPRes.EditEntry", tr("Edit Entry")), entry, group_name, custom_icon, history, files, inherited_sequence, follow_title: false }, move |mut e, files| {
             let g = group.clone();
             ui.edit(move |db, now| {
+                resolve_own_icon(db, &mut e.custom_icon)?;
                 let changed = db.update_entry(&e, now)?;
                 // One history version per edit: only snapshot here when the fields did not change.
                 let files_changed = db.set_attachments(&e.uuid, &files, !changed, now)?;
@@ -1185,11 +1187,16 @@ impl Ui {
     fn add_group(self: &Rc<Self>) {
         let Some(parent) = self.selected_group_uuid() else { return };
         let ui = self.clone();
-        let data = groupform::GroupData { name: String::new(), notes: String::new(), icon_id: 48 };
-        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.AddGroup", "Add Group"), data, move |g| {
+        let data = groupform::GroupData { name: String::new(), notes: String::new(), icon_id: 48, own: None };
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.AddGroup", "Add Group"), data, true, move |g| {
             let parent = parent.clone();
             ui.edit(move |db, now| {
                 let u = db.add_group(&parent, &g.name, g.icon_id, &g.notes, now)?;
+                if let Some(n) = g.own {
+                    let mut c = Some(format!("kipass:{n}"));
+                    resolve_own_icon(db, &mut c)?;
+                    db.update_group(&u, &g.name, g.icon_id, c.as_deref(), &g.notes, now)?;
+                }
                 Ok(Some((Some(u), None)))
             });
         });
@@ -1204,13 +1211,17 @@ impl Ui {
         let ui = self.clone();
         let uuid = g.uuid.clone();
         let custom = g.custom_icon.clone();
-        let data = groupform::GroupData { name: g.name, notes: g.notes, icon_id: g.icon_id };
-        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.EditGroup", "Edit Group"), data, move |d| {
+        let data = groupform::GroupData { name: g.name, notes: g.notes, icon_id: g.icon_id, own: None };
+        groupform::show(self.win.upcast_ref(), &strings::plain("KPRes.EditGroup", "Edit Group"), data, false, move |d| {
             let (uuid, custom) = (uuid.clone(), custom.clone());
             ui.edit(move |db, now| {
                 // keep a custom icon unless a standard one was picked
-                let keep = if d.icon_id == g.icon_id { custom.as_deref() } else { None };
-                db.update_group(&uuid, &d.name, d.icon_id, keep, &d.notes, now)?;
+                let mut keep = if d.icon_id == g.icon_id { custom.clone() } else { None };
+                if let Some(n) = d.own {
+                    keep = Some(format!("kipass:{n}"));
+                    resolve_own_icon(db, &mut keep)?;
+                }
+                db.update_group(&uuid, &d.name, d.icon_id, keep.as_deref(), &d.notes, now)?;
                 Ok(Some((Some(uuid.clone()), None)))
             });
         });
@@ -2138,6 +2149,15 @@ fn lowercase_key(accel: &str) -> String {
         Some((mods, key)) if key.len() == 1 => format!("{mods}>{}", key.to_lowercase()),
         _ => accel.to_string(),
     }
+}
+
+/// Turns the custom icon `kipass:<name>` chosen in a form into the UUID of that icon in the database, adding it with its PNG.
+fn resolve_own_icon(db: &mut Database, custom: &mut Option<String>) -> Result<(), kdbx::Error> {
+    if let Some(name) = custom.as_deref().filter(|c| c.starts_with("kipass:")) {
+        let png = icons::own_name(name).and_then(icons::own_png).ok_or_else(|| kdbx::Error::Format("unknown icon".into()))?;
+        *custom = Some(db.custom_icon_named(name, || png)?);
+    }
+    Ok(())
 }
 
 /// The picture of an entry or group: a symbol of the KiPass set or the user's own picture of a custom icon,

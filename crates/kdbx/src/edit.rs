@@ -477,6 +477,25 @@ impl Database {
         }
     }
 
+    /// UUID of the custom icon `name`. A missing one is added with `png`; the UUID comes from the name,
+    /// so the same icon has the same UUID in every database.
+    pub fn custom_icon_named(&mut self, name: &str, png: impl FnOnce() -> Vec<u8>) -> Result<String, Error> {
+        let meta = self.xml.child_mut("Meta").ok_or_else(|| Error::format("no Meta"))?;
+        if let Some(i) = meta.child("CustomIcons").and_then(|c| c.children_named("Icon").find(|i| i.child_text("Name") == name)) {
+            return Ok(i.child_text("UUID").to_string());
+        }
+        let uuid = b64_encode(&crypto::sha256(&[name.as_bytes()])[..16]);
+        if meta.child("CustomIcons").is_none() {
+            meta.children.push(Element::new("CustomIcons"));
+        }
+        let mut el = Element::new("Icon");
+        el.children.push(Element::leaf("UUID", &uuid));
+        el.children.push(Element::leaf("Data", &b64_encode(&png())));
+        el.children.push(Element::leaf("Name", name));
+        meta.child_mut("CustomIcons").ok_or_else(|| Error::format("no CustomIcons"))?.children.push(el);
+        Ok(uuid)
+    }
+
     pub fn update_group(&mut self, uuid: &str, name: &str, icon_id: u32, custom_icon: Option<&str>, notes: &str, now: i64) -> Result<(), Error> {
         let major = self.header.major;
         let root = self.root_el_mut()?;

@@ -9,9 +9,12 @@ pub struct GroupData {
     pub name: String,
     pub notes: String,
     pub icon_id: u32,
+    /// A symbol of the KiPass set picked here.
+    pub own: Option<&'static str>,
 }
 
-pub fn show(parent: &gtk::Window, title: &str, initial: GroupData, on_ok: impl Fn(GroupData) + 'static) {
+/// `follow_title`: the icon follows the name until the user picks one (new group).
+pub fn show(parent: &gtk::Window, title: &str, initial: GroupData, follow_title: bool, on_ok: impl Fn(GroupData) + 'static) {
     let win = gtk::Window::builder().transient_for(parent).modal(true).title(title).resizable(false).build();
     let grid = gtk::Grid::builder().row_spacing(8).column_spacing(10).margin_top(14).margin_bottom(14).margin_start(14).margin_end(14).build();
     let label = |key: &str, fallback: &str| {
@@ -40,14 +43,42 @@ pub fn show(parent: &gtk::Window, title: &str, initial: GroupData, on_ok: impl F
     grid.attach(&l, 0, 2, 1, 1);
     grid.attach(&notes_scroll, 1, 2, 1, 1);
 
+    let own: Rc<Cell<Option<&'static str>>> = Rc::new(Cell::new(None));
+    let manual = Rc::new(Cell::new(false));
+    let default_id = initial.icon_id;
+    let set_icon = {
+        let (icon_id, own, icon_btn) = (icon_id.clone(), own.clone(), icon_btn.clone());
+        Rc::new(move |pick: iconpick::Pick| {
+            match pick {
+                iconpick::Pick::Own(n) => {
+                    own.set(Some(n));
+                    icon_btn.set_child(Some(&iconpick::own_image(n)));
+                }
+                iconpick::Pick::Standard(id) => {
+                    own.set(None);
+                    icon_id.set(id);
+                    icon_btn.set_child(Some(&iconpick::image(id)));
+                }
+            }
+        })
+    };
     {
-        let (win, icon_id, icon_btn) = (win.clone(), icon_id.clone(), icon_btn.clone());
-        icon_btn.clone().connect_clicked(move |_| {
-            let (icon_id, icon_btn) = (icon_id.clone(), icon_btn.clone());
-            iconpick::show(&win, icon_id.get(), move |id| {
-                icon_id.set(id);
-                icon_btn.set_child(Some(&iconpick::image(id)));
+        let (win, icon_id, own, name, set_icon, manual) = (win.clone(), icon_id.clone(), own.clone(), name.clone(), set_icon.clone(), manual.clone());
+        icon_btn.connect_clicked(move |_| {
+            let (set_icon, manual) = (set_icon.clone(), manual.clone());
+            iconpick::show(&win, if own.get().is_some() { None } else { Some(icon_id.get()) }, &name.text(), move |p| {
+                manual.set(true);
+                set_icon(p);
             });
+        });
+    }
+    if follow_title {
+        let set_icon = set_icon.clone();
+        name.connect_changed(move |n| {
+            if !manual.get() {
+                let first = kdbx::iconhint::suggest(&n.text(), 1).first().copied();
+                set_icon(first.map_or(iconpick::Pick::Standard(default_id), iconpick::Pick::Own));
+            }
         });
     }
 
@@ -74,6 +105,7 @@ pub fn show(parent: &gtk::Window, title: &str, initial: GroupData, on_ok: impl F
                 name: name.text().to_string(),
                 notes: b.text(&b.start_iter(), &b.end_iter(), false).to_string(),
                 icon_id: icon_id.get(),
+                own: own.get(),
             });
             win.close();
         });
