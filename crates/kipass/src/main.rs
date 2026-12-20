@@ -48,6 +48,10 @@ fn main() -> glib::ExitCode {
         let (started_for, hidden) = (started_for.clone(), hidden.clone());
         app.connect_handle_local_options(move |app, opts| {
             hidden.set(opts.contains("hidden"));
+            // A hidden start when KiPass already runs (a second autostart) has nothing to do.
+            if hidden.get() && app.register(gio::Cancellable::NONE).is_ok() && app.is_remote() {
+                return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+            }
             if !opts.contains("auto-type") {
                 return std::ops::ControlFlow::Continue(());
             }
@@ -75,12 +79,13 @@ fn main() -> glib::ExitCode {
         let ui = ui.clone();
         app.connect_activate(move |app| {
             if let Some(ui) = ui.borrow().as_ref() {
-                // A second autostart launch must not pop the window up.
-                return if hidden.get() { () } else { ui.win.present() };
+                return ui.win.present();
             }
             let new = Ui::new(app);
             *ui.borrow_mut() = Some(new.clone());
             if hidden.get() {
+                // Only the first start is hidden: opening KiPass from the menu later must show the window.
+                hidden.set(false);
                 new.sync_tray();
                 // Without a tray the program would be invisible and unreachable: show it minimised instead.
                 if !new.tray_alive() {
