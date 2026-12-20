@@ -77,6 +77,8 @@ cargo build --release
 
 ```bash
 cargo build --release -p kipass-agent
+# Сборка для Windows и macOS на Linux: cargo install cargo-zigbuild, затем
+# cargo zigbuild --release -p kipass-agent --target x86_64-pc-windows-gnu (или aarch64-apple-darwin)
 kipass-agent setup /путь/к/имя.agents.kdbx   # один раз спросит код для агентов
 kipass-agent list                            # что агентам можно читать
 kipass-agent get "GitHub токен"              # пароль; или get ЗАПИСЬ ПОЛЕ

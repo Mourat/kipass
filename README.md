@@ -80,6 +80,8 @@ newest version, and it writes every request to a journal.
 
 ```bash
 cargo build --release -p kipass-agent
+# Windows and macOS builds from Linux: cargo install cargo-zigbuild, then
+# cargo zigbuild --release -p kipass-agent --target x86_64-pc-windows-gnu (or aarch64-apple-darwin)
 kipass-agent setup /path/to/name.agents.kdbx   # asks for the agents' code once
 kipass-agent list                              # what agents may read
 kipass-agent get "GitHub token"                # the password; or: get NAME FIELD

@@ -65,17 +65,19 @@ fn main() {
 
 // ---- files ----
 
-fn dir(var: &str, fallback: &str) -> PathBuf {
-    let base = env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(fallback));
-    base.join("kipass-agent")
+/// `windows` is the folder variable Windows has instead (APPDATA, LOCALAPPDATA); Linux and macOS use the XDG ones.
+fn dir(var: &str, fallback: &str, windows: &str) -> PathBuf {
+    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(fallback);
+    let base = if cfg!(windows) { env::var_os(windows).map(PathBuf::from) } else { env::var_os(var).map(PathBuf::from) };
+    base.unwrap_or_else(home).join("kipass-agent")
 }
 
 fn config_path() -> PathBuf {
-    dir("XDG_CONFIG_HOME", ".config").join("config")
+    dir("XDG_CONFIG_HOME", ".config", "APPDATA").join("config")
 }
 
 fn log_path() -> PathBuf {
-    dir("XDG_STATE_HOME", ".local/state").join("access.log")
+    dir("XDG_STATE_HOME", ".local/state", "LOCALAPPDATA").join("access.log")
 }
 
 #[cfg(unix)]
@@ -109,7 +111,7 @@ struct Config {
 
 fn config() -> Result<Config, String> {
     let text = fs::read_to_string(config_path()).map_err(|_| "Not set up yet: run kipass-agent setup FILE".to_string())?;
-    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(str::to_string);
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(|v| v.trim_end().to_string());
     match (get("file"), get("code")) {
         (Some(file), Some(code)) => Ok(Config { file: file.into(), code }),
         _ => Err(format!("{} is damaged: run kipass-agent setup FILE again", config_path().display())),
@@ -131,6 +133,7 @@ fn setup(file: &Path) -> Result<(), String> {
     let file = fs::canonicalize(file).map_err(|e| format!("{}: {e}", file.display()))?;
     eprint!("Agents' code (KiPass shows it in the settings): ");
     io::stderr().flush().ok();
+    // shortcut: on Windows the code shows while typed; hiding it needs the console API. Pipe it in to keep it off the screen.
     let tty = cfg!(unix) && io::stdin().is_terminal() && process::Command::new("stty").arg("-echo").status().is_ok_and(|s| s.success());
     let mut code = String::new();
     let read = io::stdin().lock().read_line(&mut code);
@@ -357,15 +360,17 @@ fn env_vars(agent: &str, name: &str) -> Result<(), String> {
 fn ssh(agent: &str, name: &str, command: &[&str]) -> Result<(), String> {
     let s = request(agent, "ssh", name, |db, i| ssh_of(db, &i.entry).ok_or_else(|| format!("{} is not an SSH entry: it needs a private key and a server", i.path)))?;
     let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(env::temp_dir);
-    let key = runtime.join(format!("kipass-agent-{}", process::id()));
+    // a folder of our own: write_private makes its folder owner-only, which a shared temp folder must not be
+    let folder = runtime.join(format!("kipass-agent-{}", process::id()));
+    let key = folder.join("key");
     write_private(&key, &s.key).map_err(|e| e.to_string())?;
     // shortcut: a key with a passphrase makes ssh ask for it on the terminal; passing the Password field is not done yet.
     let status = process::Command::new("ssh")
         .args(["-i", &key.to_string_lossy(), "-o", "IdentitiesOnly=yes", "-p", &s.port, &target(&s)])
         .args(command)
         .status();
-    fs::remove_file(&key).ok();
-    let code = status.map_err(|e| format!("Cannot start ssh: {e}"))?.code().unwrap_or(1);
+    fs::remove_dir_all(&folder).ok();
+    let code = status.map_err(|e| format!("Cannot start ssh: {e}. Install the OpenSSH client (on Windows: Settings, Optional features)."))?.code().unwrap_or(1);
     process::exit(code)
 }
 
