@@ -211,6 +211,7 @@
     <string name="new_database">Créer une nouvelle base</string>
     <string name="new_database_text">Retenez le mot de passe maître : sans lui, la base ne s\'ouvre pas.</string>
     <string name="icons_by_meaning">Icônes par thème</string>
+    <string name="icons_suggested">Selon le nom</string>
     <string name="icons_keepass">Autres icônes</string>
     <string name="saving">Enregistrement…</string>
     <string name="about">À propos</string>
