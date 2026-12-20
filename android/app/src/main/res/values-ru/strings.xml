@@ -65,7 +65,7 @@
     <string name="remove_pin_question">Убрать PIN-код?</string>
     <string name="remove_pin_text">KiPass будет каждый раз спрашивать мастер-пароль.</string>
     <string name="fingerprint">Отпечаток пальца или лицо</string>
-    <string name="lock_after_leaving">Блокировать после выхода из KiPass</string>
+    <string name="lock_after_leaving">Блокировать после перехода в другое приложение</string>
     <string name="at_once">Сразу</string>
     <string name="after_1_minute">Через 1 минуту</string>
     <string name="after_5_minutes">Через 5 минут</string>

@@ -24,6 +24,11 @@
     "После первого входа с мастер-паролем базу открывает Touch ID или PIN-код.",
     "Après un premier déverrouillage avec le mot de passe maître, Touch ID ou un code PIN ouvre la base."
   ],
+  "lock_delay_mac": [
+    "Lock after switching to another app or minimising",
+    "Блокировать после перехода в другую программу или сворачивания",
+    "Verrouiller après passage à une autre app ou réduction"
+  ],
   "lock_on_hide": [
     "Lock when KiPass is in the background",
     "Блокировать, когда KiPass в фоне",

@@ -5,6 +5,7 @@
   "unlock_hello": ["Unlock with Windows Hello", "Открыть через Windows Hello", "Déverrouiller avec Windows Hello"],
   "copied": ["Copied", "Скопировано", "Copié"],
   "select_entry": ["Choose an entry", "Выберите запись", "Choisissez une entrée"],
+  "lock_delay_windows": ["Lock after minimising or hiding to the tray", "Блокировать после сворачивания или скрытия в трей", "Verrouiller après réduction ou masquage dans la zone de notification"],
   "lock_on_minimize": ["Lock when the window is minimised", "Блокировать при сворачивании окна", "Verrouiller quand la fenêtre est réduite"],
   "quick_unlock": ["Quick unlock", "Быстрая разблокировка", "Déverrouillage rapide"],
   "quick_unlock_text": ["After the first unlock with the master password, Windows Hello or a PIN opens the database.", "После первого входа с мастер-паролем базу открывает Windows Hello или PIN-код.", "Après un premier déverrouillage avec le mot de passe maître, Windows Hello ou un code PIN ouvre la base."],

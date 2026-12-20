@@ -56,7 +56,7 @@ struct SettingsView: View {
                 }
                 Section(L.t("unlocking")) {
                     Toggle(L.t("lock_on_hide"), isOn: $lockOnHide).onChange(of: lockOnHide) { Prefs.lockOnHide = $0 }
-                    Picker(L.t("lock_after_leaving"), selection: $lockDelay) {
+                    Picker(L.t("lock_delay_mac"), selection: $lockDelay) {
                         Text(L.t("at_once")).tag(0)
                         Text(L.t("after_1_minute")).tag(60)
                         Text(L.t("after_5_minutes")).tag(300)

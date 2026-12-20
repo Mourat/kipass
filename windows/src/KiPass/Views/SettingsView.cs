@@ -59,7 +59,7 @@ internal sealed class SettingsView : UserControl
         Add(Section(L.T("unlocking")));
         var delays = new (int, string)[] { (0, L.T("at_once")), (60, L.T("after_1_minute")), (300, L.T("after_5_minutes")), (900, L.T("after_15_minutes")) };
         Add(Card(L.T("lock_on_minimize"), null, Switch(Prefs.LockOnMinimize, v => Prefs.LockOnMinimize = v)));
-        Add(Card(L.T("lock_after_leaving"), null, Choice(delays, Prefs.LockDelay, v => Prefs.LockDelay = v)));
+        Add(Card(L.T("lock_delay_windows"), null, Choice(delays, Prefs.LockDelay, v => Prefs.LockDelay = v)));
         Add(Card(L.T("lock_idle"), null, Choice(new (int, string)[] { (0, L.T("never")), (60, L.T("after_1_minute")), (300, L.T("after_5_minutes")), (900, L.T("after_15_minutes")) }, Prefs.LockIdle, v => Prefs.LockIdle = v)));
         Add(Card(L.T("quick_unlock"), L.T("quick_unlock_text"), Switch(Prefs.QuickUnlock, v =>
         {

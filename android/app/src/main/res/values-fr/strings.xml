@@ -65,7 +65,7 @@
     <string name="remove_pin_question">Supprimer le code PIN ?</string>
     <string name="remove_pin_text">KiPass demandera le mot de passe principal à chaque fois.</string>
     <string name="fingerprint">Empreinte ou visage</string>
-    <string name="lock_after_leaving">Verrouiller après avoir quitté KiPass</string>
+    <string name="lock_after_leaving">Verrouiller après passage à une autre application</string>
     <string name="at_once">Immédiatement</string>
     <string name="after_1_minute">Après 1 minute</string>
     <string name="after_5_minutes">Après 5 minutes</string>

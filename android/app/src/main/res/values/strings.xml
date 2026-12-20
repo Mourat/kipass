@@ -66,7 +66,7 @@
     <string name="remove_pin_question">Remove the PIN?</string>
     <string name="remove_pin_text">KiPass will ask for the master password every time.</string>
     <string name="fingerprint">Fingerprint or face</string>
-    <string name="lock_after_leaving">Lock after leaving KiPass</string>
+    <string name="lock_after_leaving">Lock after switching to another app</string>
     <string name="at_once">At once</string>
     <string name="after_1_minute">After 1 minute</string>
     <string name="after_5_minutes">After 5 minutes</string>
