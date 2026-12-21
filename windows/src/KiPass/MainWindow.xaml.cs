@@ -150,6 +150,10 @@ public sealed partial class MainWindow : Window
 
     public void ShowUnlock()
     {
+        // A dialog or menu left open must not stay over the lock screen.
+        if (Root.XamlRoot is { } xr)
+            foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(xr))
+                if (popup.Child is ContentDialog d) d.Hide(); else popup.IsOpen = false;
         main = null;
         Host.Content = new UnlockView();
     }
@@ -371,8 +375,13 @@ public sealed partial class MainWindow : Window
         if (AppWindow.IsVisible) failed.Add("the window did not hide");
         await Step("tray show", () => { ShowFromTray(); Tray.Remove(); });
         if (!AppWindow.IsVisible) failed.Add("the window did not come back");
+        var left = Dialogs.ChooseGroups(model.Root!, []); // a dialog still open when the lock comes
+        await Task.Delay(700);
         model.Lock();
         if (model.Sessions.Count != 0 || model.Unlocked) failed.Add("lock left a database open");
+        await Task.Delay(500);
+        if (VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) failed.Add("a dialog stayed open over the lock screen");
+        await left;
 
         // The PIN through the real unlock page: a wrong one, then the right one (test settings and test Locker resource only).
         model.Choose(demo, "");

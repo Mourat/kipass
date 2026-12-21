@@ -129,7 +129,13 @@ fn main() -> glib::ExitCode {
                     }
                     if devtest::env("KIPASS_DEV_LOCK").is_some() {
                         let ui = ui.clone();
-                        glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || ui.toggle_lock(true));
+                        // A dialog still open when the lock comes must be closed by it.
+                        let left = gtk::Window::builder().transient_for(&ui.win).modal(true).title("left open").build();
+                        left.present();
+                        glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+                            ui.toggle_lock(true);
+                            eprintln!("devtest: dialog open after lock: {}", left.is_visible());
+                        });
                     }
                     if let Some(shot) = devtest::env("KIPASS_DEV_SWITCHER") {
                         let (ui, app) = (ui.clone(), app.clone());
@@ -1808,6 +1814,7 @@ impl Ui {
         let open_path = self.open.borrow().as_ref().map(|o| o.path.clone());
         if let Some(path) = open_path {
             // Every open database is locked: unsaved changes are saved or given up first, then the decrypted data is dropped.
+            self.close_dialogs();
             let ui = self.clone();
             self.drop_all(move || {
                 *ui.locked.borrow_mut() = Some(path.clone());
@@ -1819,6 +1826,17 @@ impl Ui {
                     ui.ask_on_return.set(true);
                 }
             });
+        }
+    }
+
+    /// Close every window that belongs to the main one, as if cancelled, so none stays over the lock.
+    fn close_dialogs(&self) {
+        let main: gtk::Window = self.win.clone().upcast();
+        let owned = |w: &gtk::Window| std::iter::successors(w.transient_for(), |p| p.transient_for()).any(|p| p == main);
+        let tops = gtk::Window::toplevels();
+        let dialogs: Vec<gtk::Window> = (0..tops.n_items()).filter_map(|i| tops.item(i).and_downcast::<gtk::Window>()).filter(|w| owned(w)).collect();
+        for w in dialogs.into_iter().rev() {
+            w.close();
         }
     }
 
